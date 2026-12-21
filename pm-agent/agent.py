@@ -71,7 +71,10 @@ DIRECTORY_GUIDE = """- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_upda
   "đổi w1 sang 30 phút", "tắt / xoá w1" -> important_watch(id=...); "nhiệm vụ quan trọng của tôi" -> important_list.
   Việc quan trọng NGOÀI JIRA cần nhắc lặp lại / đến khi xong ("việc quan trọng: gửi báo cáo cho sếp, nhắc 4h chiều mỗi thứ 6")
   -> important_add(text, remind_at, repeat); đặt / đổi / bỏ lịch nhắc cho việc đã có -> important_remind.
-  Phân biệt với note_add (ghi chú / nhắc nhở theo giờ) và schedule_add (gửi tin theo mốc sprint)."""
+  Phân biệt với note_add (ghi chú / nhắc nhở theo giờ) và schedule_add (gửi tin theo mốc sprint).
+- IN / PDF ("in pdf", "xuất pdf", "cho bản in", "in danh sách..."): export_pdf rồi đưa link [Mở bản in / Lưu PDF](print_url)
+  vào câu trả lời kèm một dòng tóm tắt (số việc, phạm vi). Chọn report đúng loại; "theo người / theo trạng thái" -> group_by.
+  Chỉ dùng report=table cho dữ liệu đã lấy bằng công cụ, không tự bịa số liệu."""
 
 
 def system_prompt() -> str:
@@ -129,15 +132,21 @@ class Agent:
 
     def reset(self):
         self.messages = [{"role": "system", "content": system_prompt()}]
+        self.prints = []
 
     def ask(self, user_text: str) -> str:
         self.messages.append({"role": "user", "content": user_text})
+        self.prints = []          # link bản in do export_pdf tạo trong lượt này
         for _ in range(self.max_steps):
             msg = self.llm.chat(self.messages, self.tools)
             calls = msg.get("tool_calls") or []
             self.messages.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})})
             if not calls:
-                return _strip_think(msg.get("content"))
+                text = _strip_think(msg.get("content"))
+                missing = [p for p in self.prints if p["url"] not in text]
+                if missing:   # model quên đưa link -> tự đính kèm
+                    text += "\n\n" + "\n".join(f"📄 [Mở bản in / Lưu PDF: {p['title']}]({p['url']})" for p in missing)
+                return text
             for call, text in zip(calls, self._run_batch(calls)):
                 self.messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                                       "name": call["function"]["name"], "content": text})
@@ -214,6 +223,8 @@ class Agent:
                 mm = after_write(after, result, args)
                 result = {**result, "mattermost": mm} if isinstance(result, dict) else {"result": result, "mattermost": mm}
                 self.log(f"  ✉ Mattermost: {', '.join(mm.get('sent', [])) or mm.get('errors')}")
+            if isinstance(result, dict) and result.get("print_url"):
+                self.prints.append({"url": result["print_url"], "title": result.get("title") or ""})
             if tool.get("refresh_prompt") and isinstance(result, dict) and result.get("saved"):
                 self.messages[0] = {"role": "system", "content": system_prompt()}   # vai trò / phạm vi mới
         except ResolveError as e:

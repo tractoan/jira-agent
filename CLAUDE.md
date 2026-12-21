@@ -21,12 +21,12 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - Thao tác ghi (Jira, Mattermost, danh bạ, lịch, `.env`) phải đi qua `prepare` → khung xác nhận. `--report` chỉ đọc.
   Ngoại lệ cá nhân không cần xác nhận: ghi chú (`notes.json`), nhiệm vụ quan trọng (`important.json`), `ui_settings`.
 - **Mật khẩu không bao giờ đi qua LLM**: lệnh `/confluence ...` xử lý tại máy (`web.local_command`), lịch sử che `••••••••`.
-- Không commit: `.env`, `user_map.json`, `notes.json`, `directory.cache.json`, `schedule_state.json`, `sprint_calendar.json`, `important.json`.
+- Không commit: `.env`, `user_map.json`, `notes.json`, `directory.cache.json`, `schedule_state.json`, `sprint_calendar.json`, `important.json`, `exports/`.
 
 ## Cấu trúc chính
 - `agent.py`: system prompt (tính ngày mỗi cuộc trò chuyện), vòng lặp tool-calling (tối đa 12 bước), gộp nhiều thao tác ghi
   trong một lượt thành **một** xác nhận (`_run_batch`).
-- `tools.py`: bảng `TOOLS` (55 công cụ; cờ `write`, `prepare`, `refresh_prompt`, `mm`). Hàm phụ phải định nghĩa **trước**
+- `tools.py`: bảng `TOOLS` (56 công cụ; cờ `write`, `prepare`, `refresh_prompt`, `mm`). Hàm phụ phải định nghĩa **trước**
   bảng `TOOLS`. Ngoại lệ điều khiển: `ResolveError` (trả ứng viên để LLM hỏi lại), `NoChange` (bỏ qua xác nhận),
   `roles.PolicyError` (chặn theo vai trò).
 - `directory.py` (+ `sync_directory.py`): danh bạ project / sản phẩm / nhóm / người / repo / kênh / value stream;
@@ -34,7 +34,8 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - `roles.py`: vai trò `sm` / `pm` / `lead` / `dev`, phạm vi giám sát, bảng `POLICY` (allow / warn / deny).
 - `jira_client.py`, `gitea_client.py`, `mattermost_client.py`, `notify.py`, `notes.py`, `confluence_client.py`,
   `sprint_calendar.py` (lịch PI/Iteration: PI2 + Iteration 3 = Sprint 2.3), `value_streams.py`, `scheduler.py` (lịch nhắc),
-  `important.py` (nhiệm vụ quan trọng, lịch nhắc cho từng việc, quy tắc tự cập nhật theo chu kỳ phút).
+  `important.py` (nhiệm vụ quan trọng, lịch nhắc cho từng việc, quy tắc tự cập nhật theo chu kỳ phút),
+  `exports.py` (bản in / PDF từ chat: `export_pdf` → `exports/<id>.json` → trang `/print/<id>`; không có thư viện PDF).
 - `web.py` + `static/index.html`: Trò chuyện luôn ở nửa trái, các tab Nhiệm vụ quan trọng / Tự động hoá / Giám sát / Scrum ở nửa phải (thanh kéo `#splitter`; ≤ 720 px chuyển tab như cũ). `main.py`: CLI, `--report`, `--run-schedules`.
 
 ## Những điểm dễ sai
@@ -48,4 +49,4 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
 cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên cả Python 3.9 và
-3.13. Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.18).
+3.13. Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.19).

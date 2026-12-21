@@ -68,6 +68,8 @@
   .bubble code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
   .bubble pre { background: var(--bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
   .bubble a { color: var(--accent); }
+  .bubble a.print-link { display: inline-block; margin: 4px 0; padding: 6px 12px; border-radius: 8px; background: var(--accent);
+    color: var(--accent-ink); text-decoration: none; font-weight: 600; }
   details.tools { margin-top: 8px; font-size: 13px; color: var(--muted); }
   details.tools div { font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 
@@ -205,12 +207,15 @@
     :root { --bg: #fff; --panel: #fff; --ink: #111; --muted: #555; --line: #ccc; --accent: #1d43a8;
       --warn: #8a3d00; --warn-bg: #fff1e0; --bad: #a11a12; --bad-bg: #fde3e0; --ok: #156038; --ok-bg: #e2f4ea; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    html, body, #app, main, #side, #side > .view, #important, #scrum { height: auto !important; overflow: visible !important; display: block !important; }
+    html, body, #app, main, #side, #side > .view, #important, #scrum, #monitor { height: auto !important; overflow: visible !important; display: block !important; }
     body { background: #fff; font-size: 12px; }
     #side { container-type: normal; }
-    header, #view-chat, #splitter, #login, button, .hint, .noprint, #impInfo { display: none !important; }
+    header, #view-chat, #splitter, #login, button:not(.person), .hint, .noprint, #impInfo,
+    #monitor .mon-head, #filters, #scope, tr.actrow { display: none !important; }
+    .people { grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 10px; }
+    .person { padding: 4px 8px; border-color: #bbb; } .person .nm { font-size: 11px; } .person .st { font-size: 10px; }
     #side > .view:not(.printing) { display: none !important; }
-    #important, #scrum { padding: 0 !important; }
+    #important, #scrum, #monitor { padding: 0 !important; }
     .print-head { display: block; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid #111; }
     .print-head h1 { font-size: 18px; margin: 0; } .print-head div { color: #555; font-size: 11px; }
     .imp-head h2 { display: none; }
@@ -326,10 +331,12 @@
     </section>
     <section class="view hidden" id="view-monitor">
       <div id="monitor">
+        <div class="print-head"></div>
         <div class="mon-head">
           <h2>Giám sát tiến độ</h2>
           <button class="primary" id="refreshBtn">Làm mới</button>
           <button id="syncBtn" title="Lấy lại project, thành viên, nhóm từ Jira">Đồng bộ danh bạ</button>
+          <button data-print="monitor" title="In bảng đang hiển thị (theo bộ lọc); chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button>
           <span class="muted" id="monInfo"></span>
           <span class="muted" id="dirInfo" style="width:100%"></span>
         </div>
@@ -369,6 +376,7 @@ function inline(s) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((\/print\/[0-9a-f-]+)\)/g, '<a class="print-link" href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
 }
@@ -413,10 +421,11 @@ async function init() {
 }
 
 /* ---------- In / Lưu PDF: bản in chỉ gồm tab đang chọn, kèm tiêu đề, người in, thời điểm ---------- */
-const PRINT_TITLE = {important: "Nhiệm vụ quan trọng", scrum: "Scrum: lịch sprint và value stream"};
+const PRINT_TITLE = {important: "Nhiệm vụ quan trọng", scrum: "Scrum: lịch sprint và value stream", monitor: "Giám sát tiến độ"};
 async function printView(v) {
   if (v === "important") await loadImportant();
   if (v === "scrum") await loadScrum();
+  if (v === "monitor" && !REPORT) await loadReport();
   const view = $("#view-" + v), pf = me.profile || {}, now = new Date();
   const pad = n => String(n).padStart(2, "0");
   const when = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -424,6 +433,12 @@ async function printView(v) {
   if (v === "important" && IMP) {
     extra = $("#impOpen").checked ? " · không gồm việc đã xong" : " · gồm cả việc đã xong";
     if (IMP.refreshed_at) extra += " · dữ liệu Jira lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16);
+  }
+  if (v === "monitor" && REPORT) {     // in đúng bảng đang lọc
+    const f = [FILTER.project && "project " + FILTER.project, FILTER.person && "người " + ($("#fPerson").selectedOptions[0] || {}).textContent,
+               FILTER.sprint && "sprint " + ($("#fSprint").selectedOptions[0] || {}).textContent, FILTER.flag && "chỉ việc có cảnh báo"].filter(Boolean);
+    extra = [REPORT.scope && "Phạm vi: " + REPORT.scope, f.length && "Lọc: " + f.join(", "), $("#fCount").textContent,
+             REPORT.checked_at && "đối chiếu lúc " + REPORT.checked_at.replace("T", " ").slice(0, 16)].filter(Boolean).map(x => " · " + x).join("");
   }
   view.querySelector(".print-head").innerHTML = `<h1>${esc(PRINT_TITLE[v])}</h1><div>${esc([pf.display_name, pf.role_label].filter(Boolean).join(" · "))}` +
     ` · In lúc ${when}${esc(extra)}</div>`;

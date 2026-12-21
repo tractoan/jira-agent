@@ -505,7 +505,18 @@ Màn hình chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác h
   - *Nhắc nhở nhiệm vụ quan trọng*: chọn nhiệm vụ có sẵn hoặc nhập việc mới không có trên Jira, chọn lặp lại, ngày, giờ. Có Xong / Tắt / Xoá.
   - *Tự cập nhật nhiệm vụ quan trọng*: nhập project hoặc value stream, chu kỳ, điều kiện JQL thêm. Có Chạy ngay / Tắt / Xoá.
 - **Scrum**: lịch sprint, value stream và PM, kết nối Confluence.
-- **In / Lưu PDF** (tab Nhiệm vụ quan trọng và Scrum): bấm nút, trong hộp thoại in chọn máy in hoặc **Lưu dưới dạng PDF** (Chrome / Edge: *Save as PDF* / *Microsoft Print to PDF*). Bản in khổ A4 ngang, chỉ gồm nội dung tab, kèm người in và thời điểm; không có khung chat và các nút. Tab Nhiệm vụ quan trọng in đúng như đang hiển thị (bỏ tick "Ẩn việc đã xong" để in cả việc đã xong).
+- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Giám sát và Scrum): bấm nút, trong hộp thoại in chọn máy in hoặc **Lưu dưới dạng PDF** (Chrome / Edge: *Save as PDF* / *Microsoft Print to PDF*). Bản in khổ A4 ngang, chỉ gồm nội dung tab, kèm người in và thời điểm; không có khung chat và các nút. Tab Nhiệm vụ quan trọng in đúng như đang hiển thị (bỏ tick "Ẩn việc đã xong" để in cả việc đã xong); tab Giám sát in đúng bộ lọc đang chọn.
+- **In PDF từ khung chat**: yêu cầu kèm điều kiện, trợ lý tạo bản in và trả nút **📄 Mở bản in / Lưu PDF**:
+
+  | Bạn gõ | Bản in |
+  |---|---|
+  | "In pdf các nhiệm vụ còn tồn tại thuộc project VS1" | Việc chưa xong của VS1: số liệu tổng hợp + bảng (trạng thái, người làm, ưu tiên, hạn, sprint, cảnh báo) |
+  | "… chia theo từng người" / "… theo trạng thái" | Tách thành từng nhóm |
+  | "Xuất pdf việc quá hạn của nhóm BE", "In việc của chị Lan trong sprint hiện tại" | Lọc theo nhóm / người / sprint / điều kiện |
+  | "In báo cáo giám sát VS Payment" | Kèm cờ Gitea: chưa có commit, đứng yên, PR chờ review… |
+  | "In báo cáo sprint 2.4", "In danh sách nhiệm vụ quan trọng" | Báo cáo sprint theo người / danh sách nhiệm vụ quan trọng |
+
+  Bản in lưu trong thư mục `exports/` 30 ngày (không đẩy lên Gitea); mở link cần đăng nhập web.
 - Đăng nhập bằng `WEB_PASSWORD` trong `.env`. Mỗi trình duyệt có ngữ cảnh hội thoại riêng; bấm "Cuộc mới" để xoá ngữ cảnh.
 - Dùng được trên điện thoại.
 
@@ -609,6 +620,7 @@ schtasks /create /tn "Bao cao Jira" /tr "C:\pm-agent\bao-cao.bat" /sc weekly /d 
 | `mattermost_client.py`, `notify.py`, `check_mattermost.py` | Kết nối Mattermost, soạn và gửi thông báo, kiểm tra cài đặt |
 | `notes.py` | Ghi chú / nhắc nhở cá nhân (`notes.json`) |
 | `important.py` | Nhiệm vụ quan trọng và quy tắc tự cập nhật (`important.json`) |
+| `exports.py` | Bản in / PDF tạo từ chat (`exports/`, trang `/print/<id>`) |
 | `roles.py` | Vai trò, phạm vi phụ trách, luật thao tác |
 | `directory.py`, `sync_directory.py` | Danh bạ, tự đồng bộ, khớp tên thông minh |
 | `confluence_client.py`, `sprint_calendar.py` | Đọc trang Confluence, phân tích bảng / ảnh lịch sprint (`sprint_calendar.json`) |

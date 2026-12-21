@@ -215,6 +215,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "Chưa đăng nhập"}, 401)
         if self.path == "/api/poll":
             return self._json(s.snapshot())
+        if self.path.startswith("/print/"):          # bản in do export_pdf tạo (chat)
+            import exports
+            from urllib.parse import urlparse, parse_qs
+            u = urlparse(self.path)
+            r = exports.load(u.path.rsplit("/", 1)[-1])
+            if not r:
+                return self._json({"error": "Không có bản in này (đã quá 30 ngày hoặc sai mã)"}, 404)
+            body = exports.render(r, auto=(parse_qs(u.query).get("auto") or [""])[0] == "1").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/api/issue/transitions"):
             from urllib.parse import parse_qs, urlparse
             from tools import jira

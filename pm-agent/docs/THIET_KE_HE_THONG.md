@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.19 | **In / PDF từ chat**: công cụ `export_pdf` (report = `issues` / `monitor` / `important` / `sprint` / `table`; lọc project / value stream / sản phẩm / nhóm / người / sprint / JQL / trạng thái; `group_by`), lưu `exports/<id>.json` (30 ngày), trang `/print/<id>` dựng sẵn để In / Lưu PDF; agent tự đính link nếu model quên; nút **In / Lưu PDF** trên tab Giám sát (in đúng bộ lọc đang chọn); hàm chung `_projects_of` (project hoặc value stream); 56 công cụ |
 | 1.18 | Nút **In / Lưu PDF** trên tab Nhiệm vụ quan trọng và tab Scrum: bản in riêng (`@media print`, A4 ngang) chỉ gồm tab đó, kèm tiêu đề, người in, thời điểm (và lúc lấy dữ liệu Jira); ẩn khung chat, nút, form, cột thao tác; giữ màu cờ; lưu PDF bằng hộp thoại in của trình duyệt (không thêm thư viện) |
 | 1.17 | **Nhắc nhở nhiệm vụ quan trọng**: gắn lịch nhắc (một lần / hằng ngày / ngày làm việc / hằng tuần / mỗi N phút) cho việc ngoài Jira hoặc issue trong danh sách; tới giờ nhắn riêng Mattermost (nếu bật), hiện ở thanh **Đến giờ nhắc** trên khung chat (Xong / Để sau) và thông báo trình duyệt, lặp tới khi Xong; máy tắt thì nhắc bù một lần; tham số `remind_at` / `repeat` / `every_minutes` cho `important_add`, công cụ `important_remind`; phần Nhắc nhở trên tab Tự động hoá (form thêm, Tắt / Xoá); 55 công cụ |
 | 1.16 | Giao diện chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác ở nửa phải, thanh kéo giữa đổi kích thước (chuột / chạm / phím ← →, nhấp đúp để chia đôi, nhớ trong `localStorage`); nửa phải hẹp thì bảng hiện dạng thẻ (container query); điện thoại vẫn chuyển tab như cũ. Tab **Tự động hoá** gom lịch nhắc theo sprint (chuyển từ tab Scrum) và quy tắc tự cập nhật nhiệm vụ quan trọng, có form thêm và nút xoá; thêm / xoá lịch nhắc qua `prepare` → xem trước → Đồng ý |
@@ -171,7 +172,8 @@ Các client (`jira_client.py`, `gitea_client.py`, lớp `LLM`) là thư viện c
 | `value_streams.py` | Value stream: tra mờ, chuỗi nhận diện, `SprintIndex` ghép sprint Jira theo VS + mã |
 | `scheduler.py` | Lịch nhiệm vụ: quy tắc (`schedules.json`), tính lần chạy, soạn tin, gửi, dấu đã gửi (`schedule_state.json`), khoá, vòng chạy mỗi phút |
 | `important.py` | Nhiệm vụ quan trọng: danh sách (`important.json`), quy tắc tự cập nhật, chạy quy tắc tới hạn, làm mới từ Jira, cờ cảnh báo; vòng chạy nền mỗi 30 giây |
-| `tools.py` | 55 công cụ cho LLM (52 nếu tắt Mattermost); logic giám sát; quy đổi tên trước khi xác nhận |
+| `exports.py` | Bản in từ chat: lưu `exports/<id>.json`, dọn file quá 30 ngày, dựng trang HTML in (A4 ngang, thanh In / Lưu PDF) |
+| `tools.py` | 56 công cụ cho LLM (53 nếu tắt Mattermost); logic giám sát; quy đổi tên trước khi xác nhận |
 | `agent.py` | System prompt; vòng lặp tool-calling; xác nhận thao tác ghi |
 | `web.py` + `static/index.html` | Giao diện web (thư viện chuẩn của Python, không framework) |
 | `main.py` | CLI: tương tác, `/confluence`, `--report`, `--yes`, `--run-schedules`, `--sync-calendar` |
@@ -194,7 +196,7 @@ sequenceDiagram
 
     U->>W: "Giao cho chị Lan sửa form đăng ký, hạn thứ 6"
     W->>A: ask(text)
-    A->>L: messages + tool schema (55, hoặc 52 nếu tắt Mattermost)
+    A->>L: messages + tool schema (56, hoặc 53 nếu tắt Mattermost)
     L-->>A: tool_call jira_create_issue(assignee="chị Lan", project="bán hàng", ...)
     A->>T: prepare: quy đổi tên + kiểm tra vai trò
     T-->>A: assignee=lanbt (Bùi Thị Lan), project=ABC, cảnh báo nếu có
@@ -233,6 +235,7 @@ sequenceDiagram
 | Danh bạ local | `team_update`, `project_manage`, `member_update`, `product_add`, `product_update` | **Ghi `directory.json`**: qua `prepare` và cần xác nhận |
 | Ghi chú | `note_add`, `note_list`, `note_update` | Ghi `notes.json` (cá nhân, không cần xác nhận) |
 | Nhiệm vụ quan trọng | `important_list`, `important_add`, `important_remind`, `important_remove`, `important_watch`, `important_refresh` | Ghi `important.json` (cá nhân, không cần xác nhận); chỉ đọc Jira |
+| In / PDF | `export_pdf` | Ghi `exports/<id>.json` (bản in, chỉ đọc Jira / Gitea); không cần xác nhận |
 | Giao diện | `ui_settings` (ẩn / hiện tab Giám sát) | Ghi `UI_SHOW_MONITOR` vào `.env` (cá nhân, không cần xác nhận) |
 | Scrum Master | `sprint_calendar`, `sprint_calendar_sync`, `vs_list`, `schedule_list`, `schedule_preview` | Đọc (đồng bộ lịch ghi `sprint_calendar.json`, giữ lịch cũ nếu lỗi) |
 | Scrum Master | `sprint_calendar_set`, `confluence_settings`, `vs_update`, `schedule_add`, `schedule_update`, `schedule_send_now` | **Ghi** (lịch, `.env`, `directory.json`, `schedules.json`, gửi tin): qua `prepare` và cần xác nhận |
@@ -279,6 +282,7 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 | `GET /api/issue/transitions?key=` | Trạng thái hiện tại, các bước chuyển theo workflow (kèm nhóm trạng thái), ngày hạn, trường ngày đang dùng |
 | `POST /api/issue/action` | Thao tác trên issue: `action` = `transition` / `dates` / `assign` / `comment`, `args`, `execute`. `execute=false` trả nội dung xem trước; `true` thì ghi. Lỗi: 400 (không quy đổi được tên, ngày sai), 403 (vi phạm luật vai trò), 502 (Jira lỗi) |
 | `POST /api/scrum/rule` | Lịch nhắc: `op` = `preview` / `send` / `toggle` / `add` (`rule`, `execute`) / `delete` (`id`, `execute`); không `execute` thì trả `preview` |
+| `GET /print/<id>` | Trang in do `export_pdf` tạo (cần đăng nhập; `?auto=1` tự mở hộp thoại in); mã sai / quá 30 ngày: 404 |
 | `GET /api/important` | Nhiệm vụ quan trọng (kèm thông tin Jira lần cập nhật gần nhất, cờ) và quy tắc tự cập nhật (lần chạy gần nhất / tới) |
 | `POST /api/important` | `op` = `remove` / `done` (việc ngoài Jira) / `refresh` (`id` quy tắc hoặc tất cả) / `rule_toggle` / `rule_delete` / `rule_add` (`rule`: project, jql, interval, name, only_open) / `remind_set` (`rule`: id hoặc text, note, date, time, repeat, every) / `remind_toggle` / `remind_off` / `ack` |
 | `POST /api/sync` | Đồng bộ danh bạ ngay |
@@ -287,7 +291,8 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 - Mỗi trình duyệt có một phiên riêng với agent và lịch sử riêng; phiên hết hạn sau 12 giờ.
 - **Trò chuyện** luôn ở nửa trái; nửa phải là một trong các tab **Nhiệm vụ quan trọng** (mục 6.8), **Tự động hoá** (mục 8A.6), **Giám sát** (số liệu tổng hợp, cờ cảnh báo, nút "Hỏi trợ lý" trên từng dòng) và **Scrum**; kéo thanh giữa để đổi kích thước (mục 8A.7).
 - Giao diện co giãn theo màn hình điện thoại và hỗ trợ chế độ tối.
-- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Scrum): tải lại dữ liệu, điền khối tiêu đề in (tên tab, người dùng, vai trò, thời điểm in, lúc lấy dữ liệu Jira, có gồm việc đã xong không), đánh dấu tab bằng lớp `printing`, đặt `document.title` thành tên file gợi ý rồi gọi `window.print()`; `afterprint` trả lại như cũ. CSS in: `@page A4 landscape`, ép bảng màu sáng, bỏ chiều cao cố định / cuộn để in nhiều trang, lặp hàng tiêu đề bảng, không cắt ngang một dòng. Không tạo PDF phía máy chủ vì chỉ dùng thư viện chuẩn
+- **In / PDF từ chat** ("in pdf các nhiệm vụ còn tồn tại thuộc project VS1, theo từng người"): `export_pdf` dựng báo cáo (tiêu đề, người tạo, phạm vi, ô số liệu, bảng — tách nhóm nếu có `group_by`, cột cảnh báo tô màu, dòng nguồn ghi JQL), lưu `exports/`, trả `print_url`. `Agent.ask` ghi lại mọi `print_url` của lượt; câu trả lời cuối thiếu link thì tự thêm `📄 [Mở bản in / Lưu PDF](...)`. Khung chat hiện link `/print/...` thành nút. `report=table` chỉ dùng cho dữ liệu đã lấy bằng công cụ khác (system prompt dặn không bịa số liệu); trang in ghi rõ "Do trợ lý tổng hợp".
+- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Giám sát, Scrum): tải lại dữ liệu, điền khối tiêu đề in (tên tab, người dùng, vai trò, thời điểm in, lúc lấy dữ liệu Jira, có gồm việc đã xong không), đánh dấu tab bằng lớp `printing`, đặt `document.title` thành tên file gợi ý rồi gọi `window.print()`; `afterprint` trả lại như cũ. CSS in: `@page A4 landscape`, ép bảng màu sáng, bỏ chiều cao cố định / cuộn để in nhiều trang, lặp hàng tiêu đề bảng, không cắt ngang một dòng. Không tạo PDF phía máy chủ vì chỉ dùng thư viện chuẩn
 - Mặc định `WEB_HOST=127.0.0.1`, chỉ máy local truy cập được.
 
 ### 4.5 Chế độ CLI
@@ -974,7 +979,8 @@ Server không có Internet: chạy `tai-thu-vien-py39.bat` trên máy có Intern
 pm-agent/
 ├── agent.py               vòng lặp agent, system prompt
 ├── important.py           nhiệm vụ quan trọng + quy tắc tự cập nhật
-├── tools.py               55 công cụ, giám sát, prepare
+├── exports.py             bản in / PDF tạo từ chat
+├── tools.py               56 công cụ, giám sát, prepare
 ├── confluence_client.py   Confluence REST
 ├── sprint_calendar.py     lịch sprint (sprint_calendar.json)
 ├── value_streams.py       VS, ghép sprint Jira

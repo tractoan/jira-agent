@@ -1605,6 +1605,25 @@ def important_remind(id=None, issue: str | None = None, remind_at: str | None = 
             **({"note": important.notify_hint()} if important.notify_hint() and not off else {})}
 
 
+def _projects_of(query: str) -> tuple[list[str], str]:
+    """Tên project hoặc value stream -> (mã project, mô tả). 'VS Payment' / 'value stream X' tra VS trước;
+    còn lại tra project trước, không thấy mới thử VS."""
+    import value_streams as vsm
+    bare = re.sub(r"^\s*(value\s*stream|vs)\s+", "", query, flags=re.I)
+    v = vsm.get(bare) if bare != query else None
+    if not v:
+        try:
+            k = resolve_project(query)
+            return [k], f"project {k}"
+        except ResolveError:
+            v = vsm.get(query) or vsm.get(bare)
+            if not v or not v.get("projects"):
+                raise
+    if not v.get("projects"):
+        raise ResolveError({"error": f"VS {v['name']} chưa khai báo project (vs_update add_projects)"})
+    return v["projects"], f"VS {v['name']}" + (f" ({', '.join(v['projects'])})" if len(v["projects"]) > 1 or v["projects"][0] != v["name"] else "")
+
+
 def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[str, str]:
     """Ghép JQL của quy tắc + mô tả phạm vi. project có thể là mã / tên project hoặc tên value stream."""
     parts, scope, order = [], [], ""
@@ -1617,19 +1636,10 @@ def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[st
         parts.append(f"({product_jql(p)})")
         scope.append(f"sản phẩm {p.get('name')}")
     elif project:
-        try:
-            keys = [resolve_project(project)]
-        except ResolveError:
-            import value_streams as vsm
-            v = vsm.get(project) or vsm.get(re.sub(r"^\s*(value\s*stream|vs)\s+", "", project, flags=re.I))
-            if not v or not v.get("projects"):
-                raise
-            keys = v["projects"]
-            scope.append(f"VS {v['name']}")
+        keys, label = _projects_of(project)
+        scope.append(label)
         parts.append(f'project = "{keys[0]}"' if len(keys) == 1 else
                      "project in (" + ", ".join(f'"{k}"' for k in keys) + ")")
-        if not scope:
-            scope.append(f"project {keys[0]}")
     if jql:
         parts.append(f"({jql})")
     if not parts:
@@ -1669,6 +1679,211 @@ def important_refresh(id: str | None = None) -> dict:
         return important.run_rule(important.get_rule(id), jira)
     out = [important.run_rule(r, jira) for r in important.rules() if r.get("enabled", True)]
     return {"rules": out, **important.refresh(jira)}
+
+
+# ======================= In / xuất PDF từ chat (exports/) =======================
+_GROUPS = {"assignee": "Người làm", "status": "Trạng thái", "priority": "Ưu tiên", "project": "Project", "sprint": "Sprint",
+           "type": "Loại"}
+
+
+def _report_jql(project=None, product=None, team=None, assignee=None, sprint=None, jql=None, status="open") -> tuple[str, list[str]]:
+    """Ghép JQL cho báo cáo + mô tả phạm vi để in ở đầu trang."""
+    conds, scope = [], []
+    if product:
+        p = resolve_product(product, resolve_project(project) if project else None)
+        conds.append(f"({product_jql(p)})")
+        scope.append(f"sản phẩm {p.get('name')}")
+    elif project:
+        keys, label = _projects_of(project)
+        scope.append(label)
+        conds.append(f'project = "{keys[0]}"' if len(keys) == 1 else "project in (" + ", ".join(f'"{k}"' for k in keys) + ")")
+    if team:
+        t = directory.team(team)
+        if not t:
+            raise ResolveError({"error": f"Không thấy nhóm '{team}'", "teams": [x["name"] for x in directory.data["teams"]]})
+        conds.append("assignee in (" + ", ".join(f'"{u}"' for u in t["members"]) + ")")
+        scope.append(f"nhóm {t['name']}")
+    for who in _as_list(assignee):
+        u = resolve_user(who)
+        conds.append(f'assignee = "{u}"')
+        scope.append(f"người làm {_display(u)}")
+    if sprint:
+        sc = _sprint_jql(sprint, resolve_project(project) if project else None)
+        if sc:
+            conds.append(sc)
+            scope.append(f"sprint {sprint}")
+    order = ""
+    if jql:
+        m = re.search(r"\border\s+by\b", jql, re.I)
+        if m:
+            jql, order = jql[:m.start()].strip(), jql[m.start():].strip()
+        if jql:
+            conds.append(f"({jql})")
+            scope.append(f"điều kiện: {jql}")
+    st = (status or "open").lower()
+    if st == "open" and not re.search(r"status(category)?\s*(!=|=|not\s+in|in)", jql or "", re.I):
+        conds.append("statusCategory != Done")
+        scope.append("chưa xong")
+    elif st == "done":
+        conds.append("statusCategory = Done")
+        scope.append("đã xong")
+    if not conds or conds == ["statusCategory != Done"] or conds == ["statusCategory = Done"]:
+        conds.insert(0, f"({roles.scope_jql(roles.profile()).split(' ORDER BY ')[0]})")
+        scope.insert(0, f"phạm vi phụ trách ({roles.scope_text()})")
+    return " AND ".join(conds) + " " + (order or "ORDER BY priority DESC, duedate ASC"), scope
+
+
+def _group(rows: list[tuple], group_by: str | None) -> list[tuple[str | None, list]]:
+    """rows: [(giá trị nhóm, hàng)] -> [(tiêu đề nhóm, [hàng])]; nhóm lớn trước."""
+    if not group_by or group_by == "none":
+        return [(None, [r for _, r in rows])]
+    out: dict = {}
+    for g, r in rows:
+        out.setdefault(g or "(trống)", []).append(r)
+    return sorted(out.items(), key=lambda kv: (kv[0] == "(trống)" or kv[0] == "(chưa giao)", -len(kv[1]), kv[0]))
+
+
+def _who(u: str | None) -> str:
+    if not u:
+        return "(chưa giao)"
+    m = directory.member(u)
+    return m["display_name"] if m and m.get("display_name") else u
+
+
+def _issue_group(i: dict, group_by: str | None) -> str | None:
+    return {"assignee": lambda: _who(i.get("assignee")), "status": lambda: i.get("status"),
+            "priority": lambda: i.get("priority"), "project": lambda: i["key"].split("-")[0],
+            "sprint": lambda: (i.get("sprint") or {}).get("name") or "(không trong sprint)",
+            "type": lambda: i.get("type")}.get(group_by or "", lambda: None)()
+
+
+def export_pdf(report: str = "issues", title: str | None = None, project: str | None = None, product: str | None = None,
+               team: str | None = None, assignee=None, sprint: str | None = None, jql: str | None = None,
+               status: str = "open", group_by: str | None = None, max_issues: int = 300,
+               columns=None, rows=None, summary=None, note: str | None = None) -> dict:
+    """Tạo bản in (mở /print/<id>, chọn Lưu dưới dạng PDF). report: issues | monitor | important | sprint | table."""
+    import exports
+    kind = (report or "issues").lower()
+    group_by = (group_by or "").lower() or None
+    if group_by and group_by != "none" and group_by not in _GROUPS:
+        raise ResolveError({"error": f"group_by phải là một trong: none, {', '.join(_GROUPS)}"})
+    today, prof = date.today().isoformat(), roles.profile()
+    by = " · ".join(x for x in [prof.get("display_name") or prof.get("username"), prof.get("role_label")] if x)
+    r = {"by": by, "sections": []}
+    gtitle = lambda g: (f"{_GROUPS[group_by]}: {g}" if g else None)
+
+    if kind in ("issues", "monitor"):
+        q, scope = _report_jql(project, product, team, assignee, sprint, jql, status)
+        if kind == "issues":
+            items = jira.search(q, int(max_issues or 300))
+            total = getattr(jira, "last_total", len(items))
+            cols = ["Mã", "Tiêu đề", "Loại", "Trạng thái", "Người làm", "Ưu tiên", "Hạn", "Sprint", "Cảnh báo"]
+            data = []
+            for i in items:
+                fl = []
+                if i.get("duedate") and i.get("status_category") != "done" and i["duedate"] < today:
+                    fl.append("QUÁ HẠN")
+                if not i.get("assignee") and i.get("status_category") != "done":
+                    fl.append("CHƯA GIAO")
+                data.append((_issue_group(i, group_by), [i["key"], i.get("summary"), i.get("type"), i.get("status"),
+                             _who(i.get("assignee")), i.get("priority"), i.get("duedate") or "",
+                             (i.get("sprint") or {}).get("name") or "", fl]))
+            src = items
+            r["source"] = f"Jira · JQL: {q}"
+        else:
+            m = monitor(jql=q, max_issues=int(max_issues or 300))
+            src, total = m.get("issues", []), m.get("total", len(m.get("issues", [])))
+            cols = ["Mã", "Tiêu đề", "Người làm", "Trạng thái", "Hạn", "Commit", "PR", "Cảnh báo"]
+            data = [(_issue_group(i, group_by), [i["key"], i.get("summary"), _who(i.get("assignee")), i.get("status"),
+                     i.get("duedate") or "", (f"{i['commit_count']} · {i['days_since_last_commit']} ngày trước"
+                                              if i.get("commit_count") and i.get("days_since_last_commit") is not None
+                                              else str(i.get("commit_count") or 0)),
+                     ", ".join(f"#{p['number']} {p['state']}" for p in i.get("pulls", [])), i.get("flags", [])])
+                    for i in src]
+            r["source"] = f"Jira + Gitea · JQL: {q}"
+        cats = [i.get("status_category") for i in src] if kind == "issues" else []
+        flagged = sum(1 for _, row in data if row[-1])
+        r["summary"] = [["Tổng việc", total if total == len(src) else f"{len(src)}/{total}"]] + (
+            [["Chưa làm", cats.count("new")], ["Đang làm", cats.count("indeterminate")], ["Đã xong", cats.count("done")]]
+            if kind == "issues" else []) + [["Có cảnh báo", flagged],
+                                            ["Quá hạn", sum(1 for _, row in data if any("QUÁ HẠN" in f for f in row[-1]))]]
+        r["subtitle"] = "Phạm vi: " + ", ".join(scope)
+        if total > len(src):
+            r["note"] = f"Chỉ in {len(src)}/{total} việc; tăng max_issues hoặc thu hẹp phạm vi."
+        r["title"] = title or ("Danh sách việc" if kind == "issues" else "Báo cáo giám sát") + (f" — {scope[0]}" if scope else "")
+        for g, rs in _group(data, group_by):
+            r["sections"].append({"heading": gtitle(g), "columns": cols, "rows": rs, "flags_col": len(cols) - 1, "key_col": 0})
+
+    elif kind == "important":
+        d = important.data()
+        items = [it for it in d["items"] if status != "open" or not important.is_done(it)]
+        cols = ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn / nhắc", "Cảnh báo", "Ghi chú"]
+        data = []
+        for it in items:
+            s = it.get("snap") or {}
+            src = (["thêm tay"] if it.get("manual") else []) + [f"quy tắc {x}" for x in it.get("sources", [])] + (
+                [f"⏰ {important.describe_remind(it['remind'])}"] if it.get("remind") else [])
+            g = {"assignee": _who(s.get("assignee")) if it.get("key") else "(việc ngoài Jira)",
+                 "status": s.get("status") or ("Xong" if it.get("done") else "Đang mở"),
+                 "priority": s.get("priority"), "project": it["key"].split("-")[0] if it.get("key") else "(ngoài Jira)",
+                 "sprint": (s.get("sprint") or {}).get("name") if isinstance(s.get("sprint"), dict) else None,
+                 "type": s.get("type")}.get(group_by or "")
+            data.append((g, [it["id"], (f"{it['key']} " if it.get("key") else "") + (s.get("summary") or it.get("text") or ""),
+                             _who(s.get("assignee")) if it.get("key") else "", s.get("status") or ("Xong" if it.get("done") else "Đang mở"),
+                             s.get("duedate") or "", ", ".join(src), important.flags(it), it.get("note") or ""]))
+        r.update(title=title or "Nhiệm vụ quan trọng", subtitle="Chỉ việc chưa xong" if status == "open" else "Gồm cả việc đã xong",
+                 summary=[["Nhiệm vụ", len(items)], ["Có cảnh báo", sum(1 for _, x in data if x[6])],
+                          ["Có lịch nhắc", sum(1 for it in items if it.get("remind"))]],
+                 source="important.json" + (f" · dữ liệu Jira lúc {d['refreshed_at'][:16].replace('T', ' ')}" if d.get("refreshed_at") else ""))
+        for g, rs in _group(data, group_by):
+            r["sections"].append({"heading": gtitle(g), "columns": cols, "rows": rs, "flags_col": 6})
+
+    elif kind == "sprint":
+        sp = resolve_sprint(sprint or "hiện tại", project)
+        if sp.get("backlog"):
+            raise ResolveError({"error": "Backlog không phải sprint; dùng report=issues với sprint='backlog'."})
+        items = jira.search(f"sprint = {sp['id']} ORDER BY status, priority DESC", 500)
+        if status == "open":
+            shown = [i for i in items if i.get("status_category") != "done"]
+        else:
+            shown = items
+        cats = [i.get("status_category") or "new" for i in items]
+        end = _parse_dt(sp.get("end"))
+        cols = ["Mã", "Tiêu đề", "Trạng thái", "Người làm", "Ưu tiên", "Hạn", "Cảnh báo"]
+        data = [(_issue_group(i, group_by or "assignee"),
+                 [i["key"], i.get("summary"), i.get("status"), _who(i.get("assignee")), i.get("priority"), i.get("duedate") or "",
+                  ["QUÁ HẠN"] if i.get("duedate") and i.get("status_category") != "done" and i["duedate"] < today else []])
+                for i in shown]
+        group_by = group_by or "assignee"
+        r.update(title=title or f"Báo cáo sprint {sp.get('name')}",
+                 subtitle=" · ".join(x for x in [sp.get("board_name"), f"{(sp.get('start') or '')[:10]} → {(sp.get('end') or '')[:10]}",
+                                                 "chỉ việc chưa xong" if status == "open" else "mọi việc"] if x),
+                 summary=[["Tổng việc", len(items)], ["Đã xong", cats.count("done")], ["Đang làm", cats.count("indeterminate")],
+                          ["Chưa làm", cats.count("new")], ["% xong", f"{round(100 * cats.count('done') / len(items)) if items else 0}%"]]
+                 + ([["Ngày còn lại", (end.date() - date.today()).days]] if end else []),
+                 source=f"Jira · sprint id {sp['id']}")
+        for g, rs in _group(data, group_by):
+            r["sections"].append({"heading": gtitle(g), "columns": cols, "rows": rs, "flags_col": 6, "key_col": 0})
+
+    elif kind == "table":
+        cols = [str(c) for c in _as_list(columns)]
+        if not cols or not rows:
+            raise ResolveError({"error": "report=table cần columns và rows (mỗi hàng một chuỗi, các ô cách nhau bởi ' | ')"})
+        body = [[c.strip() for c in str(x).split("|")] for x in _as_list(rows)]
+        body = [(b + [""] * len(cols))[:len(cols)] for b in body]
+        r.update(title=title or "Báo cáo", sections=[{"heading": None, "columns": cols, "rows": body}],
+                 summary=[[str(x).split(":", 1)[0].strip(), str(x).split(":", 1)[1].strip()] for x in _as_list(summary) if ":" in str(x)],
+                 source="Do trợ lý tổng hợp từ dữ liệu trong cuộc trò chuyện")
+    else:
+        raise ResolveError({"error": "report phải là issues / monitor / important / sprint / table"})
+    if note:
+        r["note"] = (r.get("note") + " · " if r.get("note") else "") + note
+    rid = exports.save(r)
+    count = sum(len(s["rows"]) for s in r["sections"])
+    return {"print_url": exports.url(rid), "title": r["title"], "rows": count,
+            "groups": len(r["sections"]) if group_by and group_by != "none" else None,
+            "note": "Link mở bản in sẵn sàng; người dùng bấm 'In / Lưu PDF' rồi chọn 'Lưu dưới dạng PDF'. "
+                    "Đưa link dạng [Mở bản in / Lưu PDF](print_url) vào câu trả lời."}
 
 
 # ======================= Bảng công cụ =======================
@@ -1833,6 +2048,28 @@ TOOLS = {
         "fn": important_refresh, "write": False,
         "desc": "Cập nhật NGAY nhiệm vụ quan trọng từ Jira: một quy tắc (id) hoặc tất cả.",
         "params": {"id": ("string", "Id quy tắc (bỏ trống = tất cả)", False)},
+    },
+    "export_pdf": {
+        "fn": export_pdf, "write": False,
+        "desc": "IN / XUẤT PDF: tạo bản in (A4 ngang) và trả link print_url để người dùng mở rồi 'Lưu dưới dạng PDF'. "
+                "report: issues (danh sách việc Jira theo project / VS / sản phẩm / nhóm / người / sprint / JQL; mặc định việc chưa xong), "
+                "monitor (kèm cờ Gitea: chưa code, đứng yên, PR...), important (nhiệm vụ quan trọng), sprint (báo cáo sprint, nhóm theo người), "
+                "table (bảng tự soạn từ dữ liệu ĐÃ lấy bằng công cụ khác: columns + rows 'ô 1 | ô 2'). Vd 'in pdf các nhiệm vụ còn tồn tại "
+                "của project VS1' -> report=issues, project=VS1; '... theo từng người' -> group_by=assignee. Luôn đưa link vào câu trả lời.",
+        "params": {"report": ("string", "issues (mặc định) / monitor / important / sprint / table", False),
+                   "title": ("string", "Tiêu đề bản in (bỏ trống = tự đặt)", False),
+                   "project": ("string", "Mã / tên project hoặc value stream", False),
+                   "product": ("string", "Sản phẩm", False), "team": ("string", "Nhóm", False),
+                   "assignee": ("array", "Người làm (tên / biệt danh)", False),
+                   "sprint": ("string", "'hiện tại', 'tiếp theo', tên sprint, 'backlog'", False),
+                   "jql": ("string", "Điều kiện JQL thêm (ghép AND)", False),
+                   "status": ("string", "open (chưa xong, mặc định) / done / all", False),
+                   "group_by": ("string", "none / assignee / status / priority / project / sprint / type", False),
+                   "max_issues": ("integer", "Số việc tối đa (mặc định 300)", False),
+                   "columns": ("array", "report=table: tên cột", False),
+                   "rows": ("array", "report=table: mỗi hàng một chuỗi, ô cách nhau ' | '", False),
+                   "summary": ("array", "report=table: số liệu tóm tắt dạng 'Nhãn: giá trị'", False),
+                   "note": ("string", "Ghi chú in ở đầu trang", False)},
     },
     "resolve_member": {
         "fn": resolve_member_tool, "write": False,
