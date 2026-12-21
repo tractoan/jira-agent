@@ -258,8 +258,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/notes":
             import notes
             try:
+                import important
                 return self._json({"due": [{"id": n["id"], "text": notes.fmt(n)} for n in notes.find("due")],
-                                   "open": len(notes.find("open"))})
+                                   "open": len(notes.find("open")),
+                                   "important": [{"id": it["id"], "text": important.label(it), "jira": bool(it.get("key")),
+                                                  "fired_at": it["remind"]["fired_at"]} for it in important.alerts()]})
             except ValueError as e:
                 return self._json({"error": str(e)}, 500)
         if self.path == "/api/important":
@@ -270,13 +273,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 500)
             items = [{"id": it["id"], "key": it.get("key"), "text": it.get("text"), "note": it.get("note"),
                       "manual": bool(it.get("manual")), "sources": it.get("sources", []), "added": it.get("added"),
-                      "done": important.is_done(it), "flags": important.flags(it), **(it.get("snap") or {})}
+                      "done": important.is_done(it), "flags": important.flags(it), **(it.get("snap") or {}),
+                      **({"remind": {**it["remind"], "desc": important.describe_remind(it["remind"])}} if it.get("remind") else {})}
                      for it in d["items"]]
             rules = [{"id": r["id"], "name": r.get("name"), "desc": important.describe(r), "enabled": r.get("enabled", True),
                       "interval": r["interval"], "last_run": r.get("last_run"), "next": important.next_run(r),
                       "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note")}
                      for r in d["rules"]]
-            return self._json({"items": items, "rules": rules, "refreshed_at": d.get("refreshed_at")})
+            return self._json({"items": items, "rules": rules, "refreshed_at": d.get("refreshed_at"),
+                               "repeats": important.REPEATS, "mattermost": __import__("notify").enabled()})
         if self.path.startswith("/api/report"):
             # Bảng giám sát chạy trực tiếp, không qua LLM -> nhanh và không tốn token
             from tools import monitor
@@ -348,6 +353,17 @@ class Handler(BaseHTTPRequestHandler):
                 if op == "send":
                     args, _ = tools.prep_schedule_send({"id": rid, "sprint": data.get("sprint")})
                     return self._json(tools.apply_schedule_send(**args))
+                if op in ("add", "delete"):
+                    # thêm / xoá từ tab Tự động hoá: execute=false trả nội dung xem trước, true thì lưu
+                    if op == "add":
+                        args, show = tools.prep_schedule_add(dict(data.get("rule") or {}))
+                        apply = tools.apply_schedule_add
+                    else:
+                        args, show = tools.prep_schedule_update({"id": rid, "delete": True})
+                        apply = tools.apply_schedule_update
+                    if not data.get("execute"):
+                        return self._json({"preview": show})
+                    return self._json(apply(**args))
             except tools.NoChange as e:
                 return self._json({"unchanged": True, **e.payload})
             except tools.ResolveError as e:
@@ -373,6 +389,32 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(tools.important_watch(id=str(iid), enabled=bool(data.get("enabled"))))
                 if op == "rule_delete":
                     return self._json(important.delete_rule(str(iid)))
+                if op == "remind_set":     # r: id (nhiệm vụ có sẵn) hoặc text (việc mới), date, time, repeat, every, note
+                    r = data.get("rule") or {}
+                    if r.get("id"):
+                        it = {"id": int(r["id"])}
+                    else:
+                        it = important.add_text(str(r.get("text") or ""), (r.get("note") or "").strip() or None)
+                    try:
+                        it = important.set_remind(it["id"], (r.get("date") or "").strip() or None, (r.get("time") or "").strip() or None,
+                                                  r.get("repeat") or "none", r.get("every"))
+                    except ValueError:
+                        if not r.get("id"):
+                            important.remove([it["id"]])     # không để lại việc mới khi lịch nhắc sai
+                        raise
+                    return self._json({"item": important.fmt(it), "id": it["id"]})
+                if op == "remind_off":
+                    return self._json({"item": important.fmt(important.update_remind(int(iid), off=True))})
+                if op == "remind_toggle":
+                    return self._json({"item": important.fmt(important.update_remind(int(iid), enabled=bool(data.get("enabled"))))})
+                if op == "ack":            # "Để sau": tắt cảnh báo lần này, vẫn nhắc ở lần tới
+                    return self._json({"item": important.fmt(important.update_remind(int(iid), ack=True))})
+                if op == "rule_add":
+                    r = data.get("rule") or {}
+                    return self._json(tools.important_watch(
+                        project=(r.get("project") or "").strip() or None, jql=(r.get("jql") or "").strip() or None,
+                        interval_minutes=int(r.get("interval") or 10), name=(r.get("name") or "").strip() or None,
+                        only_open=r.get("only_open", True) is not False))
             except (ValueError, TypeError) as e:
                 return self._json({"error": str(e)}, 400)
             except tools.ResolveError as e:

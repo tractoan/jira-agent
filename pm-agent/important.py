@@ -10,6 +10,8 @@ important.json:
    "rules": [{"id": "w1", "name", "jql", "interval", "max", "enabled", "created", "last_run", "last_error", "last_count"}],
    "excluded": ["ABC-3"],   # người dùng đã bỏ khỏi danh sách -> không quy tắc nào thêm lại (thêm tay thì bỏ chặn)
    "refreshed_at": "..."}
+Nhiệm vụ (nhất là việc ngoài Jira) có thể gắn lịch nhắc `remind` (một lần / hằng ngày / ngày làm việc / hằng tuần /
+mỗi N phút): tới giờ thì nhắn riêng Mattermost cho người dùng (nếu bật) và hiện ở thanh Nhắc nhở trên web, lặp lại tới khi Xong.
 Đây là dữ liệu cá nhân (như notes.json): thêm / bỏ không cần khung xác nhận; quy tắc chỉ ĐỌC Jira.
 """
 from __future__ import annotations
@@ -138,6 +140,8 @@ def set_done(item_id: int, done: bool = True) -> dict:
         if it.get("key"):
             raise ValueError(f"#{item_id} là issue Jira ({it['key']}): trạng thái lấy theo Jira")
         it["done"] = bool(done)
+        if done and it.get("remind"):
+            it["remind"].pop("fired_at", None)   # xong việc thì thôi nhắc
         _save(d)
         return it
 
@@ -328,6 +332,8 @@ def flags(it: dict) -> list[str]:
         out.append("Sắp đến hạn")
     if it.get("key") and not s.get("assignee") and not is_done(it):
         out.append("CHƯA GIAO người làm")
+    if it.get("remind", {}).get("fired_at") and not is_done(it):
+        out.append("ĐẾN GIỜ NHẮC")
     if s.get("prev_status") and s.get("changed_at", "") >= (datetime.now() - timedelta(days=1)).isoformat():
         out.append(f"Vừa đổi: {s['prev_status']} → {s.get('status')}")
     return out
@@ -341,6 +347,10 @@ def fmt(it: dict) -> str:
     else:
         line = f"#{it['id']} {it['text']}" + (" ✓" if it.get("done") else "")
     fl = flags(it)
+    rm = it.get("remind")
+    if rm:
+        line += f" ⏰ {describe_remind(rm)}" + ("" if rm.get("enabled", True) else " (tắt)") + (
+            f", lần tới {datetime.fromisoformat(rm['next']):%d/%m %H:%M}" if rm.get("next") and rm.get("enabled", True) else "")
     return line + (f" ⚠ {'; '.join(fl)}" if fl else "") + (f" — {it['note']}" if it.get("note") else "")
 
 
@@ -360,6 +370,195 @@ def prompt_block() -> str:
         line += ". Quy tắc tự cập nhật: " + "; ".join(f"{r['id']} {describe(r)}" + ("" if r.get("enabled", True) else " (tắt)")
                                                      for r in d["rules"])
     return line + " (important_list để xem đủ)."
+
+
+# ---------------- nhắc nhở theo lịch (việc ngoài Jira hoặc issue) ----------------
+# it["remind"] = {"at": "YYYY-MM-DDTHH:MM" (lần đầu), "repeat": none | daily | weekdays | weekly | interval,
+#                 "every": phút (repeat=interval), "enabled", "next", "last", "fired_at" (đã nhắc, chưa xem), "count"}
+REPEATS = {"none": "Một lần", "daily": "Hằng ngày", "weekdays": "Ngày làm việc (T2–T6)", "weekly": "Hằng tuần",
+           "interval": "Lặp theo phút"}
+_WD = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
+
+
+def _parse_at(at: str | None, time: str | None = None, now: datetime | None = None) -> datetime:
+    """'YYYY-MM-DD HH:MM' | 'YYYY-MM-DDTHH:MM' | 'YYYY-MM-DD' (+ time) | chỉ giờ 'HH:MM' (hôm nay, đã qua thì mai)."""
+    import notes
+    now = now or datetime.now()
+    at = (at or "").strip().replace("T", " ")
+    d, t = None, time
+    if at:
+        parts = at.split()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", parts[0]):
+            d = date.fromisoformat(notes._check_date(parts[0]))
+            t = parts[1] if len(parts) > 1 else t
+        else:
+            t = at
+    hm = notes._check_time(t or "09:00")
+    h, m = (int(x) for x in hm.split(":"))
+    if d is None:
+        x = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        return x if x > now else x + timedelta(days=1)
+    return datetime(d.year, d.month, d.day, h, m)
+
+
+def _advance(r: dict, t: datetime, now: datetime) -> datetime | None:
+    """Lần nhắc kế tiếp sau `now` (máy tắt lâu thì bỏ qua các lần đã lỡ, chỉ nhắc bù một lần)."""
+    rep = r.get("repeat", "none")
+    if rep == "none":
+        return None
+    step = {"daily": timedelta(days=1), "weekdays": timedelta(days=1), "weekly": timedelta(days=7),
+            "interval": timedelta(minutes=max(1, int(r.get("every") or 60)))}[rep]
+    while t <= now or (rep == "weekdays" and t.weekday() >= 5):
+        t += step
+    return t
+
+
+def _first_next(r: dict, now: datetime) -> datetime:
+    t = datetime.fromisoformat(r["at"])
+    if r.get("repeat") == "weekdays":
+        while t.weekday() >= 5:
+            t += timedelta(days=1)
+    return t
+
+
+def describe_remind(r: dict) -> str:
+    at = datetime.fromisoformat(r["at"])
+    rep = r.get("repeat", "none")
+    if rep == "none":
+        return f"Một lần {at:%d/%m/%Y %H:%M}"
+    if rep == "interval":
+        ev = int(r.get("every") or 60)
+        every = f"{ev // 60} giờ" if ev % 60 == 0 else f"{ev} phút"
+        return f"Mỗi {every}, từ {at:%d/%m %H:%M}"
+    if rep == "weekly":
+        return f"Hằng tuần {_WD[at.weekday()]} {at:%H:%M}"
+    return f"{REPEATS[rep]} {at:%H:%M}" + (f", từ {at:%d/%m}" if at.date() > date.today() else "")
+
+
+def set_remind(item_id: int, at: str | None = None, time: str | None = None, repeat: str = "none",
+               every=None, enabled: bool = True) -> dict:
+    rep = (repeat or "none").strip().lower()
+    if rep not in REPEATS:
+        raise ValueError("repeat phải là none / daily / weekdays / weekly / interval")
+    if rep == "interval":
+        every = _check_interval(every or 60)
+    now = datetime.now()
+    t = _parse_at(at, time, now) if (at or time) else now.replace(second=0, microsecond=0) + (
+        timedelta(minutes=int(every)) if rep == "interval" else timedelta(minutes=1))
+    r = {"at": t.isoformat(timespec="minutes"), "repeat": rep, "enabled": bool(enabled), "count": 0,
+         **({"every": int(every)} if rep == "interval" else {})}
+    nxt = _first_next(r, now)
+    if rep == "none" and nxt <= now:
+        raise ValueError(f"Thời điểm {nxt:%d/%m/%Y %H:%M} đã qua; chọn giờ trong tương lai")
+    r["next"] = nxt.isoformat(timespec="minutes")
+    with _lock:
+        d = _load()
+        it = next((x for x in d["items"] if x["id"] == int(item_id)), None)
+        if not it:
+            raise ValueError(f"Không có nhiệm vụ #{item_id}")
+        it["remind"] = r
+        if it.get("text"):
+            it["done"] = False
+        _save(d)
+        return it
+
+
+def update_remind(item_id: int, enabled=None, off: bool = False, ack: bool = False) -> dict:
+    with _lock:
+        d = _load()
+        it = next((x for x in d["items"] if x["id"] == int(item_id)), None)
+        if not it or not it.get("remind"):
+            raise ValueError(f"Nhiệm vụ #{item_id} chưa có lịch nhắc")
+        r = it["remind"]
+        if off:
+            it.pop("remind")
+        else:
+            if ack:
+                r.pop("fired_at", None)
+            if enabled is not None:
+                r["enabled"] = bool(enabled)
+                if enabled and (not r.get("next") or datetime.fromisoformat(r["next"]) <= datetime.now()):
+                    nxt = _advance(r, datetime.fromisoformat(r.get("next") or r["at"]), datetime.now())
+                    if nxt:
+                        r["next"] = nxt.isoformat(timespec="minutes")
+        _save(d)
+        return it
+
+
+def reminders() -> list[dict]:
+    return [it for it in data()["items"] if it.get("remind")]
+
+
+def alerts() -> list[dict]:
+    """Nhắc nhở đã tới giờ mà người dùng chưa xem / chưa xong (hiện ở thanh Nhắc nhở trên web)."""
+    try:
+        return [it for it in reminders() if it["remind"].get("fired_at") and not is_done(it)]
+    except ValueError:
+        return []
+
+
+def due_reminders(now: datetime | None = None) -> list[dict]:
+    now = now or datetime.now()
+    return [it for it in reminders() if it["remind"].get("enabled", True) and it["remind"].get("next")
+            and not is_done(it) and datetime.fromisoformat(it["remind"]["next"]) <= now]
+
+
+def fire_reminders(now: datetime | None = None, send=None) -> list[dict]:
+    """Tới giờ: đánh dấu đã nhắc, tính lần kế tiếp, gửi tin (send(text) -> str | None, lỗi thì vẫn hiện trên web)."""
+    now = now or datetime.now()
+    out = []
+    for it in due_reminders(now):
+        with _lock:
+            d = _load()
+            cur = next((x for x in d["items"] if x["id"] == it["id"]), None)
+            if not cur or not cur.get("remind"):
+                continue
+            r = cur["remind"]
+            nxt = _advance(r, datetime.fromisoformat(r["next"]), now)
+            r.update(last=now.isoformat(timespec="minutes"), fired_at=now.isoformat(timespec="minutes"),
+                     count=int(r.get("count") or 0) + 1)
+            if nxt:
+                r["next"] = nxt.isoformat(timespec="minutes")
+            else:
+                r.pop("next", None)
+            _save(d)
+        res = {"rule": "remind", "item": it["id"], "next": r.get("next")}
+        if send:
+            try:
+                res["sent"] = send(f":alarm_clock: **Nhắc nhiệm vụ quan trọng** {label(cur)}"
+                                   + (f"\nLần nhắc tới: {datetime.fromisoformat(r['next']):%d/%m %H:%M}" if r.get("next") else ""))
+            except Exception as e:
+                res["error"] = f"không gửi được Mattermost: {e}"
+        out.append(res)
+    return out
+
+
+def label(it: dict) -> str:
+    """Nhãn ngắn cho tin nhắc: '#3 Gọi lại khách — ghi chú' hoặc '#4 ABC-7 Tiêu đề [In Progress]'."""
+    sn = it.get("snap") or {}
+    what = (f"{it['key']} {sn.get('summary') or ''}" + (f" [{sn['status']}]" if sn.get("status") else "")
+            if it.get("key") else it.get("text", ""))
+    return f"#{it['id']} {what.strip()}" + (f" — {it['note']}" if it.get("note") else "")
+
+
+def notify_hint() -> str | None:
+    import notify
+    return None if notify.enabled() else "Mattermost đang tắt: nhắc nhở hiện trên web (thanh Nhắc nhở, thông báo trình duyệt) khi web đang mở"
+
+
+def _mm_send():
+    import notify
+    if not notify.enabled():
+        return None
+    import roles
+    from directory import directory
+    from mattermost_client import MattermostClient
+
+    def send(text: str) -> str:
+        to = directory.mm_username(roles.me())
+        MattermostClient().dm(to, text)
+        return to
+    return send
 
 
 # ---------------- chạy quy tắc ----------------
@@ -395,7 +594,8 @@ def refresh(jira) -> dict:
 
 def tick(jira, now: datetime | None = None) -> list[dict]:
     """Chạy các quy tắc tới hạn; định kỳ làm mới cả các việc thêm tay (IMPORTANT_REFRESH_MINUTES)."""
-    out = [run_rule(r, jira) for r in due_rules(now)]
+    out = fire_reminders(now, _mm_send())
+    out += [run_rule(r, jira) for r in due_rules(now)]
     import config
     every = int(config._get("IMPORTANT_REFRESH_MINUTES", "15") or 0)
     d = data()
@@ -407,14 +607,14 @@ def tick(jira, now: datetime | None = None) -> list[dict]:
 
 
 def start_loop():
-    """web.py: mỗi 30 giây kiểm tra quy tắc nào tới hạn."""
+    """web.py: mỗi 30 giây kiểm tra lịch nhắc và quy tắc nào tới hạn."""
     def loop():
         import time as _t
         from tools import jira
         while True:
             try:
                 for res in tick(jira):
-                    if res.get("error") or res.get("added") or res.get("removed"):
+                    if res.get("error") or res.get("added") or res.get("removed") or res.get("rule") == "remind":
                         print(f"[nhiệm vụ quan trọng] {res}")
             except Exception as e:
                 print(f"[nhiệm vụ quan trọng] lỗi: {e}")

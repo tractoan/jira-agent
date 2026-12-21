@@ -40,8 +40,18 @@
   header nav button { white-space: nowrap; }
   header > div:first-child { min-width: 0; }
   header .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  main { flex: 1; min-height: 0; display: flex; }
+  main { flex: 1; min-height: 0; display: flex; --chat-w: 50%; }
   .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* Trò chuyện luôn ở nửa trái; các tab khác ở nửa phải; kéo thanh giữa để đổi kích thước */
+  #view-chat { flex: 0 0 var(--chat-w); min-width: 0; }
+  #splitter { flex: 0 0 7px; cursor: col-resize; background: var(--line); touch-action: none; position: relative; }
+  #splitter::after { content: ""; position: absolute; left: 2px; top: 50%; width: 3px; height: 36px; margin-top: -18px;
+    border-radius: 2px; background: var(--muted); opacity: .5; }
+  #splitter:hover, #splitter.drag, #splitter:focus-visible { background: var(--accent); outline: none; }
+  body.dragging { user-select: none; cursor: col-resize; }
+  #side { flex: 1; min-width: 0; display: flex; container: side / inline-size; }
+  #side > .view { min-width: 0; }
+  nav [data-view="chat"] { display: none; }
 
   /* Chat */
   #messages { flex: 1; overflow-y: auto; padding: 20px max(16px, calc((100% - 860px) / 2)); }
@@ -63,7 +73,8 @@
 
   #notesBar { margin: 0 max(16px, calc((100% - 860px) / 2)); padding: 8px 12px; border: 1px solid var(--warn);
     background: var(--warn-bg); border-radius: 10px; font-size: 14px; margin-top: 10px; }
-  #notesBar b { color: var(--warn); }
+  #notesBar b { color: var(--warn); display: block; }
+  #notesBar b + .nrow { margin-top: 2px; } #notesBar .nrow + b { margin-top: 8px; }
   #notesBar .nrow { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; }
   #notesBar .nrow span { flex: 1; }
   #notesBar button { font-size: 12px; padding: 2px 8px; }
@@ -154,8 +165,39 @@
     table.mon tr { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 6px 4px; }
     table.mon td { border: 0; padding: 4px 10px; }
     table.mon td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: 12px; }
+    table.mon td[data-l]:empty { display: none; }
     .msg.user .bubble { max-width: 92%; }
+    nav [data-view="chat"] { display: inline-block; }
+    #splitter { display: none; }
+    #view-chat { flex: 1 1 auto; }
+    #app[data-m="chat"] #side { display: none; }
+    #app:not([data-m="chat"]) #view-chat { display: none; }
   }
+  /* Nửa phải hẹp: bảng Giám sát / Nhiệm vụ quan trọng hiện dạng thẻ */
+  @container side (max-width: 760px) {
+    table.mon, table.mon tbody, table.mon tr, table.mon td { display: block; width: 100%; }
+    table.mon thead { display: none; }
+    table.mon { background: none; border: 0; }
+    table.mon tr { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 6px 4px; }
+    table.mon td { border: 0; padding: 4px 10px; }
+    table.mon td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: 12px; }
+    table.mon td[data-l]:empty { display: none; }
+    .stat { min-width: 0; flex: 1 1 28%; padding: 8px 10px; }
+  }
+  #auto { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; align-content: start; }
+  #ruleBody, #impRules, #calBody, #vsBody { overflow-x: auto; }
+  a[data-goto] { color: var(--accent); }
+  .aform { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 10px;
+    padding: 12px; background: var(--bg); border-radius: 10px; font-size: 14px; }
+  .aform label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+  .aform label.wide { grid-column: 1 / -1; }
+  .aform input, .aform select, .aform textarea { font: inherit; color: var(--ink); padding: 6px 9px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel); width: 100%; min-width: 0; }
+  .aform input[type=checkbox] { width: auto; }
+  .aform textarea { min-height: 60px; resize: vertical; }
+  .aform .vsbox { display: flex; gap: 10px; flex-wrap: wrap; color: var(--ink); }
+  .aform .vsbox label { display: flex; gap: 4px; align-items: center; color: var(--ink); font-size: 14px; }
+  .aform .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 </style>
 </head>
 <body>
@@ -178,6 +220,7 @@
     <nav>
       <button data-view="chat" class="on">Trò chuyện</button>
       <button data-view="important">Nhiệm vụ quan trọng</button>
+      <button data-view="auto">Tự động hoá</button>
       <button data-view="monitor">Giám sát</button>
       <button data-view="scrum">Scrum</button>
       <button id="resetBtn" title="Xoá ngữ cảnh hội thoại">Cuộc mới</button>
@@ -197,6 +240,9 @@
         <div class="hint">Enter để gửi · Shift+Enter xuống dòng · Mọi thao tác thay đổi Jira đều cần bạn bấm Đồng ý</div>
       </div>
     </section>
+    <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Kéo để đổi kích thước hai nửa" tabindex="0"
+         title="Kéo để đổi kích thước · nhấp đúp để chia đôi"></div>
+    <div id="side">
     <section class="view hidden" id="view-important">
       <div id="important">
         <div class="imp-head"><h2>Nhiệm vụ quan trọng</h2>
@@ -205,11 +251,32 @@
           <span class="muted" id="impInfo"></span></div>
         <div class="stats" id="impStats"></div>
         <div id="impBody" class="muted">Đang tải…</div>
-        <div class="card"><h3>Quy tắc tự cập nhật</h3><div id="impRules" class="muted"></div>
-          <div class="hint">Thêm / bớt bằng khung chat, ví dụ: <i>"Đánh dấu ABC-12 là nhiệm vụ quan trọng"</i>,
-            <i>"Bỏ ABC-12 khỏi nhiệm vụ quan trọng"</i>, <i>"Thêm việc quan trọng: chuẩn bị demo cho khách thứ 6"</i>,
-            <i>"Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"</i>, <i>"Đổi w1 sang 30 phút"</i>, <i>"Tắt w1"</i>.
-            Quy tắc tự chạy khi trợ lý web đang mở.</div></div>
+        <div class="hint">Thêm / bớt bằng khung chat, ví dụ: <i>"Đánh dấu ABC-12 là nhiệm vụ quan trọng"</i>,
+          <i>"Bỏ ABC-12 khỏi nhiệm vụ quan trọng"</i>, <i>"Thêm việc quan trọng: chuẩn bị demo cho khách thứ 6"</i>,
+          <i>"Việc quan trọng: gửi báo cáo tuần cho sếp, nhắc 4h chiều mỗi thứ 6"</i>.
+          Quy tắc tự cập nhật danh sách (vd <i>"các nhiệm vụ thuộc project VS1, 10 phút 1 lần"</i>) nằm ở tab
+          <a href="#" data-goto="auto">Tự động hoá</a>.</div>
+      </div>
+    </section>
+    <section class="view hidden" id="view-auto">
+      <div id="auto">
+        <div class="imp-head"><h2>Tự động hoá</h2><span class="muted">Các nhiệm vụ trợ lý tự chạy khi web đang mở</span></div>
+        <div class="card"><h3>Lịch nhắc theo sprint <button class="primary" id="ruleNew">+ Thêm nhiệm vụ</button></h3>
+          <div id="ruleForm" class="hidden"></div>
+          <div id="ruleBody" class="muted">Đang tải…</div>
+          <div class="hint">Mốc tính theo lịch sprint (tab Scrum). Cũng tạo được bằng chat, ví dụ: <i>"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi PM của VS"</i>,
+            <i>"7h sáng ngày cuối mỗi sprint nhắc PM đóng sprint"</i>.</div></div>
+        <div class="card"><h3>Nhắc nhở nhiệm vụ quan trọng <button class="primary" id="remNew">+ Thêm nhắc nhở</button><span class="muted" id="remInfo"></span></h3>
+          <div id="remForm" class="hidden"></div>
+          <div id="remBody" class="muted">Đang tải…</div>
+          <div class="hint">Cho việc cần nhắc mà không có trên Jira (hoặc issue trong danh sách quan trọng). Tới giờ: nhắn riêng Mattermost (nếu bật),
+            hiện ở thanh <b>Đến giờ nhắc</b> trên khung chat và thông báo của trình duyệt; lặp lại tới khi bấm <b>Xong</b>.
+            Chat: <i>"Việc quan trọng: gọi lại khách VNPay, nhắc 9h sáng mỗi ngày làm việc"</i>, <i>"Nhắc #3 hai tiếng một lần"</i>, <i>"Thôi nhắc #3"</i>.</div></div>
+        <div class="card"><h3>Tự cập nhật nhiệm vụ quan trọng <button class="primary" id="watchNew">+ Thêm nhiệm vụ</button></h3>
+          <div id="watchForm" class="hidden"></div>
+          <div id="impRules" class="muted">Đang tải…</div>
+          <div class="hint">Cứ mỗi chu kỳ lấy việc theo project / value stream / JQL vào tab Nhiệm vụ quan trọng: thêm việc mới, cập nhật trạng thái,
+            bỏ việc đã xong. Chat: <i>"Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"</i>, <i>"Đổi w1 sang 30 phút"</i>, <i>"Tắt w1"</i>.</div></div>
       </div>
     </section>
     <section class="view hidden" id="view-scrum">
@@ -218,9 +285,7 @@
           <div id="calBody" class="muted">Đang tải…</div></div>
         <div class="card"><h3>Value stream & PM</h3><div id="vsBody" class="muted"></div>
           <div class="hint">Khai báo bằng chat, ví dụ: <i>"PM của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
-        <div class="card"><h3>Lịch nhiệm vụ</h3><div id="ruleBody" class="muted"></div>
-          <div class="hint">Tạo bằng chat, ví dụ: <i>"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi PM của VS"</i>,
-            <i>"7h sáng ngày cuối mỗi sprint nhắc PM đóng sprint"</i>.</div></div>
+        <div class="hint">Lịch nhắc theo mốc sprint nằm ở tab <a href="#" data-goto="auto">Tự động hoá</a>.</div>
         <div class="card"><h3>Kết nối Confluence</h3>
           <div class="cfform"><input id="cfPage" placeholder="Link trang lịch sprint"><input id="cfUser" placeholder="Tài khoản">
             <input id="cfPass" type="password" placeholder="Mật khẩu (để trống = giữ nguyên)"><button id="cfSave">Lưu</button></div>
@@ -250,6 +315,7 @@
         <div id="monBody"><p class="muted">Bấm "Làm mới" để đối chiếu Jira với Gitea.</p></div>
       </div>
     </section>
+    </div>
   </main>
 </div>
 
@@ -326,21 +392,34 @@ function applyUI() {
   const show = !me.ui || me.ui.show_monitor !== false;
   const btn = document.querySelector('nav [data-view="monitor"]');
   btn.classList.toggle("hidden", !show);
-  if (!show && btn.classList.contains("on")) document.querySelector('nav [data-view="chat"]').click();
+  if (!show && sideView === "monitor") selectView(mobileMQ.matches ? "chat" : "important");
 }
 async function refreshMe() {
   try { me = await api("/api/me"); showProfile(); showDir(me.directory); } catch {}
   loadNotes();
 }
+const SEEN_ALERTS = new Set(); let alertsLoaded = false;
 async function loadNotes() {
   let r; try { r = await api("/api/notes"); } catch { return; }
-  const bar = $("#notesBar");
-  if (!r.due || !r.due.length) { bar.classList.add("hidden"); return; }
-  bar.innerHTML = `<b>Nhắc nhở hôm nay (${r.due.length})</b>` + r.due.map(n =>
-    `<div class="nrow"><span>${esc(n.text)}</span><button data-note="${n.id}">Xong</button></div>`).join("");
+  const bar = $("#notesBar"), due = r.due || [], imp = r.important || [];
+  // nhắc nhiệm vụ quan trọng vừa tới giờ -> thông báo trình duyệt (nếu đã cho phép); lần tải đầu chỉ ghi nhận
+  imp.forEach(a => { const k = a.id + "|" + a.fired_at;
+    if (!SEEN_ALERTS.has(k) && alertsLoaded && "Notification" in window && Notification.permission === "granted")
+      new Notification("Nhắc nhiệm vụ quan trọng", {body: a.text, tag: "imp-" + a.id});
+    SEEN_ALERTS.add(k); });
+  alertsLoaded = true;
+  if (!due.length && !imp.length) { bar.classList.add("hidden"); return; }
+  bar.innerHTML = (imp.length ? `<b>⏰ Đến giờ nhắc (${imp.length})</b>` + imp.map(a =>
+      `<div class="nrow"><span>${esc(a.text)}</span>${a.jira ? "" : `<button data-imp="done" data-id="${a.id}">Xong</button>`}<button data-imp="ack" data-id="${a.id}">Để sau</button></div>`).join("") : "") +
+    (due.length ? `<b>Nhắc nhở hôm nay (${due.length})</b>` + due.map(n =>
+      `<div class="nrow"><span>${esc(n.text)}</span><button data-note="${n.id}">Xong</button></div>`).join("") : "");
   bar.classList.remove("hidden");
   bar.querySelectorAll("[data-note]").forEach(b => b.onclick = async () => {
     b.disabled = true; await api("/api/notes/done", {id: +b.dataset.note}).catch(() => {}); loadNotes();
+  });
+  bar.querySelectorAll("[data-imp]").forEach(b => b.onclick = async () => {
+    b.disabled = true; await api("/api/important", {op: b.dataset.imp, id: +b.dataset.id, done: true}).catch(x => alert(x.message));
+    loadNotes(); if (shown("important")) loadImportant(); if (shown("auto")) loadAuto();
   });
 }
 
@@ -349,7 +428,10 @@ function start() {
   showProfile();
   $("#logoutBtn").classList.toggle("hidden", !me.need_password);
   showDir(me.directory);
-  lastHistoryLen = -1; poll(); loadNotes(); $("#input").focus();
+  lastHistoryLen = -1; poll(); loadNotes();
+  clearInterval(window.notesTimer); window.notesTimer = setInterval(loadNotes, 30000);   // lịch nhắc chạy nền
+  setChatWidth(parseFloat(localStorage.getItem("chatW") || "50"), false);
+  selectView(mobileMQ.matches ? "chat" : sideView); $("#input").focus();
 }
 
 /* ---------- Chat ---------- */
@@ -413,7 +495,7 @@ async function poll() {
   let s; try { s = await api("/api/poll"); } catch { return; }
   const nearBottom = $("#messages").scrollHeight - $("#messages").scrollTop - $("#messages").clientHeight < 80;
   if (s.history.length !== lastHistoryLen) {
-    if (lastHistoryLen >= 0 && s.state === "idle") { refreshMe(); if (impVisible()) loadImportant(); }   // vai trò / phạm vi có thể vừa đổi
+    if (lastHistoryLen >= 0 && s.state === "idle") { refreshMe(); if (shown("important")) loadImportant(); if (shown("auto")) loadAuto(); }   // vai trò / phạm vi có thể vừa đổi
     renderHistory(s.history); lastHistoryLen = s.history.length; lastLive = "";
   }
   const live = JSON.stringify([s.state, s.logs, s.pending]);
@@ -436,14 +518,57 @@ $("#input").addEventListener("input", autosize);
 $("#resetBtn").onclick = async () => { if (confirm("Bắt đầu cuộc trò chuyện mới?")) { await api("/api/reset", {}); lastHistoryLen = -1; poll(); } };
 $("#logoutBtn").onclick = async () => { await api("/api/logout", {}).catch(() => {}); showLogin(); };
 
-/* ---------- Tabs ---------- */
-document.querySelectorAll("nav [data-view]").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav [data-view]").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll(".view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + b.dataset.view));
-  if (b.dataset.view === "monitor" && !$("#monBody table")) loadReport();
-  if (b.dataset.view === "scrum") loadScrum();
-  if (b.dataset.view === "important") loadImportant();
-});
+/* ---------- Tabs: trò chuyện ở nửa trái, các tab khác ở nửa phải (điện thoại: chuyển tab như cũ) ---------- */
+const mobileMQ = matchMedia("(max-width: 720px)");
+let sideView = localStorage.getItem("sideView") || "important";
+const shown = v => { const el = $("#view-" + v); return !!el && !el.classList.contains("hidden") && el.offsetParent !== null; };
+function selectView(v) {
+  const btn = document.querySelector(`nav [data-view="${v}"]`);
+  if (v !== "chat" && (!btn || btn.classList.contains("hidden"))) v = "important";
+  if (v !== "chat") { sideView = v; localStorage.setItem("sideView", v); }
+  $("#app").dataset.m = v;
+  document.querySelectorAll("nav [data-view]").forEach(x => x.classList.toggle("on", x.dataset.view === v));
+  document.querySelectorAll("#side > .view").forEach(el => el.classList.toggle("hidden", el.id !== "view-" + sideView));
+  if (v === "chat") return;
+  if (v === "monitor" && !$("#monBody table")) loadReport();
+  if (v === "scrum") loadScrum();
+  if (v === "important") loadImportant();
+  if (v === "auto") loadAuto();
+}
+document.querySelectorAll("nav [data-view]").forEach(b => b.onclick = () => selectView(b.dataset.view));
+document.addEventListener("click", e => { const a = e.target.closest("[data-goto]"); if (a) { e.preventDefault(); selectView(a.dataset.goto); } });
+mobileMQ.addEventListener("change", () => selectView(mobileMQ.matches ? "chat" : sideView));
+
+/* Thanh kéo giữa hai nửa: kéo chuột / chạm, phím ← →, nhấp đúp để chia đôi; nhớ kích thước */
+const MIN_PANE = 300;
+function setChatWidth(pct, save = true) {
+  const w = $("main").clientWidth, lo = w ? Math.min(50, MIN_PANE / w * 100) : 5;   // app còn ẩn: chưa đo được
+  pct = Math.max(lo, Math.min(100 - lo, pct));
+  $("main").style.setProperty("--chat-w", pct.toFixed(2) + "%");
+  $("#splitter").setAttribute("aria-valuenow", Math.round(pct));
+  if (save) localStorage.setItem("chatW", pct.toFixed(2));
+}
+(() => {
+  const sp = $("#splitter");
+  sp.addEventListener("pointerdown", e => {
+    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add("drag"); document.body.classList.add("dragging");
+  });
+  sp.addEventListener("pointermove", e => {
+    if (!sp.hasPointerCapture(e.pointerId)) return;
+    const r = $("main").getBoundingClientRect();
+    setChatWidth((e.clientX - r.left) / r.width * 100);
+  });
+  const end = e => { sp.classList.remove("drag"); document.body.classList.remove("dragging"); };
+  sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end);
+  sp.addEventListener("dblclick", () => setChatWidth(50));
+  sp.addEventListener("keydown", e => {
+    const cur = parseFloat(localStorage.getItem("chatW") || "50");
+    if (e.key === "ArrowLeft") { setChatWidth(cur - 3); e.preventDefault(); }
+    if (e.key === "ArrowRight") { setChatWidth(cur + 3); e.preventDefault(); }
+  });
+  window.addEventListener("resize", () => setChatWidth(parseFloat(localStorage.getItem("chatW") || "50"), false));
+  setChatWidth(parseFloat(localStorage.getItem("chatW") || "50"), false);
+})();
 
 /* ---------- Giám sát ---------- */
 const flagClass = f => /QUÁ HẠN|chưa có commit|Không có commit|CHƯA GIAO|ĐÃ ĐÓNG/.test(f) ? "bad" : "";
@@ -612,7 +737,7 @@ $("#refreshBtn").onclick = loadReport;
 
 /* ---------- Tab Nhiệm vụ quan trọng ---------- */
 let IMP = null, impTimer = null;
-const impVisible = () => !$("#view-important").classList.contains("hidden");
+const impVisible = () => shown("important");
 const hhmm = t => t ? t.replace("T", " ").slice(5, 16) : "—";
 async function loadImportant() {
   clearTimeout(impTimer);
@@ -624,7 +749,7 @@ function renderImportant() {
   const all = IMP.items || [], hide = $("#impOpen").checked;
   const items = all.filter(i => !(hide && i.done));
   const open = all.filter(i => !i.done), cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
-  $("#impStats").innerHTML = [[open.length, "Đang mở"], [cnt(/QUÁ HẠN/), "Quá hạn"], [cnt(/Sắp đến hạn/), "Sắp đến hạn"],
+  $("#impStats").innerHTML = [[open.length, "Đang mở"], [cnt(/ĐẾN GIỜ NHẮC/), "Đến giờ nhắc"], [cnt(/QUÁ HẠN/), "Quá hạn"], [cnt(/Sắp đến hạn/), "Sắp đến hạn"],
     [cnt(/CHƯA GIAO/), "Chưa giao"], [all.length - open.length, "Đã xong"]]
     .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
   $("#impInfo").textContent = IMP.refreshed_at ? "Cập nhật lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16) : "";
@@ -637,39 +762,251 @@ function renderImportant() {
       <td data-l="Người làm">${esc(i.assignee || (i.key ? "—" : ""))}</td>
       <td data-l="Trạng thái" class="nowrap">${i.key ? esc(i.status || "") : (i.done ? "Xong" : "Đang mở")}${i.priority ? `<div class="muted">${esc(i.priority)}</div>` : ""}</td>
       <td data-l="Hạn" class="nowrap">${esc(i.duedate || "")}</td>
-      <td data-l="Nguồn">${i.manual ? '<span class="src">thêm tay</span>' : ""}${i.sources.map(r => `<span class="src">quy tắc ${esc(r)}</span>`).join("")}</td>
-      <td data-l="Cảnh báo">${i.flags.map(f => `<span class="flag ${/QUÁ HẠN|KHÔNG TÌM THẤY|CHƯA GIAO/.test(f) ? "bad" : /Vừa đổi/.test(f) ? "good" : ""}">${esc(f)}</span>`).join("")}</td>
-      <td style="white-space:nowrap">${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`).join("") + "</tbody></table>"
-    : `<p class="muted">${all.length ? "Mọi nhiệm vụ đều đã xong." : 'Chưa có nhiệm vụ quan trọng. Thêm bằng chat, ví dụ: <i>"Đánh dấu ABC-12 là quan trọng"</i> hoặc <i>"Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"</i>.'}</p>`;
-  $("#impRules").innerHTML = IMP.rules.length ? `<table><thead><tr><th>Id</th><th>Quy tắc</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
-    IMP.rules.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
-        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}</td>
-      <td>${r.count ?? "—"}</td><td class="muted">${hhmm(r.last_run)}</td>
-      <td class="muted">${r.enabled ? hhmm(r.next) : "đang tắt"}</td>
-      <td style="white-space:nowrap"><button class="ask-btn" data-rop="refresh" data-id="${esc(r.id)}">Chạy ngay</button>
-        <button class="ask-btn" data-rop="rule_toggle" data-en="${r.enabled ? 0 : 1}" data-id="${esc(r.id)}">${r.enabled ? "Tắt" : "Bật"}</button>
-        <button class="ask-btn" data-rop="rule_delete" data-id="${esc(r.id)}">Xoá</button></td></tr>`).join("") + "</tbody></table>"
-    : "Chưa có quy tắc nào.";
+      <td data-l="Nguồn">${i.manual ? '<span class="src">thêm tay</span>' : ""}${i.sources.map(r => `<span class="src">quy tắc ${esc(r)}</span>`).join("")}${i.remind ? `<span class="src" title="Lịch nhắc (tab Tự động hoá)">⏰ ${esc(i.remind.desc)}${i.remind.enabled === false ? " · tắt" : ""}</span>` : ""}</td>
+      <td data-l="Cảnh báo">${i.flags.map(f => `<span class="flag ${/QUÁ HẠN|KHÔNG TÌM THẤY|CHƯA GIAO|ĐẾN GIỜ NHẮC/.test(f) ? "bad" : /Vừa đổi/.test(f) ? "good" : ""}">${esc(f)}</span>`).join("")}</td>
+      <td style="white-space:nowrap">${i.remind && i.remind.fired_at && !i.done ? `<button class="ask-btn" data-iop="ack" data-id="${i.id}">Để sau</button> ` : ""}${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`).join("") + "</tbody></table>"
+    : `<p class="muted">${all.length ? "Mọi nhiệm vụ đều đã xong." : 'Chưa có nhiệm vụ quan trọng. Thêm bằng chat, ví dụ: <i>"Đánh dấu ABC-12 là quan trọng"</i>, hoặc tạo quy tắc tự cập nhật ở tab <a href="#" data-goto="auto">Tự động hoá</a>.'}</p>`;
 }
 $("#impOpen").onchange = () => IMP && renderImportant();
 $("#impBody").onclick = async e => {
   const b = e.target.closest("[data-iop]"); if (!b) return;
   b.disabled = true;
   await api("/api/important", {op: b.dataset.iop, id: +b.dataset.id, done: b.dataset.done === "1"}).catch(x => alert(x.message));
-  loadImportant();
-};
-$("#impRules").onclick = async e => {
-  const b = e.target.closest("[data-rop]"); if (!b) return;
-  if (b.dataset.rop === "rule_delete" && !confirm(`Xoá quy tắc ${b.dataset.id}? Các việc chỉ do quy tắc này thêm cũng bị bỏ khỏi danh sách.`)) return;
-  b.disabled = true;
-  await api("/api/important", {op: b.dataset.rop, id: b.dataset.id, enabled: b.dataset.en === "1"}).catch(x => alert(x.message));
-  loadImportant();
+  loadImportant(); loadNotes();
 };
 $("#impRefresh").onclick = async () => {
   $("#impRefresh").disabled = true; $("#impInfo").textContent = "Đang lấy từ Jira…";
   try { await api("/api/important", {op: "refresh"}); } catch (e) { alert(e.message); }
   finally { $("#impRefresh").disabled = false; }
   loadImportant();
+};
+
+/* ---------- Tab Tự động hoá ---------- */
+let AUTO = {rules: [], vs: [], watch: []};
+const ACTIONS = {vs_remaining: "Tổng hợp việc còn lại của VS, gửi PM của VS", remind_close: "Nhắc PM của VS đóng sprint", message: "Gửi tin nhắn"};
+const EVENTS = {sprint_end: "Kết thúc sprint", sprint_start: "Bắt đầu sprint", daily: "Hằng ngày (ngày làm việc)"};
+const showBox = (show, title) => `<div class="confirm" style="margin-top:0"><h4>${esc(title)}</h4><dl>` + Object.entries(show).map(([k, v]) => {
+  const st = k.startsWith("⚠") ? ' style="color:var(--bad);font-weight:600"' : "";
+  return `<dt${st}>${esc(k)}</dt><dd${st}>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`; }).join("") + "</dl>";
+
+async function loadAuto() {
+  const [sc, im] = await Promise.all([api("/api/scrum").catch(e => ({error: e.message})), api("/api/important").catch(e => ({error: e.message}))]);
+  if (sc.error) $("#ruleBody").innerHTML = `<span class="err">${esc(sc.error)}</span>`;
+  else { AUTO.rules = sc.rules; AUTO.vs = sc.vs; renderRules(); }
+  if (im.error) $("#impRules").innerHTML = `<span class="err">${esc(im.error)}</span>`;
+  else { AUTO.watch = im.rules; AUTO.items = im.items; AUTO.repeats = im.repeats; AUTO.mm = im.mattermost; renderWatch(); renderRemind(); }
+}
+const dm = t => t ? t.slice(8, 10) + "/" + t.slice(5, 7) + " " + t.slice(11, 16) : "—";
+function renderRemind() {
+  const xs = AUTO.items.filter(i => i.remind);
+  $("#remInfo").textContent = AUTO.mm ? "Gửi qua Mattermost + web" : "Mattermost tắt: nhắc trên web";
+  $("#remBody").innerHTML = xs.length ? `<table><thead><tr><th>#</th><th>Nhiệm vụ</th><th>Lịch</th><th>Lần tới</th><th>Gần nhất</th><th></th></tr></thead><tbody>` +
+    xs.map(i => { const r = i.remind;
+      return `<tr class="${i.done ? "past" : ""}"><td>${i.id}</td><td>${i.key ? `<b>${esc(i.key)}</b> ` : ""}${esc(i.summary || i.text || "")}${i.note ? `<div class="muted">${esc(i.note)}</div>` : ""}
+          ${r.fired_at && !i.done ? '<span class="flag bad">ĐẾN GIỜ NHẮC</span>' : ""}${i.done ? '<span class="flag good">Đã xong: thôi nhắc</span>' : ""}</td>
+        <td>${esc(r.desc)}</td><td class="muted">${r.enabled === false ? "đang tắt" : i.done ? "—" : dm(r.next)}</td>
+        <td class="muted">${dm(r.last)}${r.count ? ` · ${r.count} lần` : ""}</td>
+        <td style="white-space:nowrap">${i.key || i.done ? "" : `<button class="ask-btn" data-mop="done" data-id="${i.id}">Xong</button> `}
+          <button class="ask-btn" data-mop="remind_toggle" data-en="${r.enabled === false ? 1 : 0}" data-id="${i.id}">${r.enabled === false ? "Bật" : "Tắt"}</button>
+          <button class="ask-btn" data-mop="remind_off" data-id="${i.id}">Xoá</button></td></tr>`; }).join("") + "</tbody></table>"
+    : "Chưa có nhắc nhở nào. Bấm <b>+ Thêm nhắc nhở</b> hoặc tạo bằng chat.";
+}
+$("#remBody").onclick = async e => {
+  const b = e.target.closest("[data-mop]"); if (!b) return;
+  if (b.dataset.mop === "remind_off" && !confirm(`Xoá lịch nhắc của nhiệm vụ #${b.dataset.id}? Nhiệm vụ vẫn ở trong danh sách quan trọng.`)) return;
+  b.disabled = true;
+  await api("/api/important", {op: b.dataset.mop, id: +b.dataset.id, enabled: b.dataset.en === "1", done: true}).catch(x => alert(x.message));
+  loadAuto(); loadNotes();
+};
+$("#remNew").onclick = () => {
+  const f = $("#remForm");
+  if (!f.classList.contains("hidden")) { f.classList.add("hidden"); return; }
+  const open = AUTO.items.filter(i => !i.done);
+  const now = new Date(), pad = n => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const later = new Date(now.getTime() + 3600e3);
+  f.innerHTML = `<div class="aform">
+    <label class="wide">Nhiệm vụ<select name="item"><option value="">— Việc mới (không có trên Jira) —</option>
+      ${open.map(i => `<option value="${i.id}">#${i.id} ${esc((i.key ? i.key + " " : "") + (i.summary || i.text || ""))}${i.remind ? " (đã có lịch nhắc)" : ""}</option>`).join("")}</select></label>
+    <label class="wide newtask">Nội dung việc mới<input name="text" placeholder="vd Gọi lại khách VNPay về lỗi callback"></label>
+    <label class="newtask">Ghi chú (tuỳ chọn)<input name="note" placeholder="vd liên quan chị Lan"></label>
+    <label>Lặp lại<select name="repeat">${Object.entries(AUTO.repeats || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+    <label class="dt">Ngày (lần đầu)<input name="date" type="date" value="${today}"></label>
+    <label class="tm">Giờ<input name="time" type="time" value="${pad(later.getHours())}:00"></label>
+    <label class="ev hidden">Mỗi<span style="display:flex;gap:6px"><input name="every" type="number" min="1" value="2" style="width:80px">
+      <select name="unit"><option value="60">giờ</option><option value="1">phút</option></select></span></label>
+    <div class="actions"><button class="primary" data-f="save">Lưu nhắc nhở</button><button data-f="close">Đóng</button><span class="fout"></span></div></div>`;
+  f.classList.remove("hidden");
+  const q = n => f.querySelector(`[name="${n}"]`);
+  const sync = () => {
+    f.querySelectorAll(".newtask").forEach(x => x.classList.toggle("hidden", !!q("item").value));
+    f.querySelector(".ev").classList.toggle("hidden", q("repeat").value !== "interval");
+  };
+  f.onchange = sync; sync();
+  f.onclick = async e => {
+    const b = e.target.closest("[data-f]"); if (!b) return;
+    e.preventDefault();
+    if (b.dataset.f === "close") { f.classList.add("hidden"); return; }
+    const out = f.querySelector(".fout");
+    if (!q("item").value && !q("text").value.trim()) { out.innerHTML = '<span class="err">Nhập nội dung việc mới hoặc chọn nhiệm vụ có sẵn</span>'; return; }
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();   // để hiện thông báo khi tới giờ
+    b.disabled = true; out.textContent = "Đang lưu…";
+    try { await api("/api/important", {op: "remind_set", rule: {id: q("item").value || null, text: q("text").value, note: q("note").value,
+                                         repeat: q("repeat").value, date: q("date").value, time: q("time").value,
+                                         every: (+q("every").value || 1) * (+q("unit").value)}});
+          f.classList.add("hidden"); loadAuto(); }
+    catch (x) { out.innerHTML = `<span class="err">${esc(x.message)}</span>`; b.disabled = false; }
+  };
+};
+function renderRules() {
+  $("#ruleBody").innerHTML = AUTO.rules.length ? `<table><thead><tr><th>Id</th><th>Nhiệm vụ</th><th>Lần chạy tới</th><th>Gần nhất</th><th></th></tr></thead><tbody>` +
+    AUTO.rules.map(r => { const l = (r.last || [])[0];
+      return `<tr data-rule="${esc(r.id)}"><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span></td>
+      <td>${r.enabled ? esc(r.next.join(", ") || "—") : '<span class="muted">đang tắt</span>'}</td>
+      <td class="muted">${l ? esc(l.at.replace("T", " ")) + (l.error ? ` <span class="err">${esc(l.error)}</span>` : l.sent ? " · gửi " + esc(l.sent.join(", ")) : l.fallback ? " · " + esc(l.fallback) : "") : "—"}</td>
+      <td style="white-space:nowrap"><button class="ask-btn" data-op="preview">Xem trước</button> <button class="ask-btn" data-op="send">Gửi ngay</button>
+        <button class="ask-btn" data-op="toggle" data-en="${r.enabled ? 0 : 1}">${r.enabled ? "Tắt" : "Bật"}</button>
+        <button class="ask-btn" data-op="delete">Xoá</button></td></tr>
+      <tr class="pvrow hidden"><td colspan="5"><div class="pv"></div></td></tr>`; }).join("") + "</tbody></table>"
+    : "Chưa có nhiệm vụ nào. Bấm <b>+ Thêm nhiệm vụ</b> hoặc tạo bằng chat.";
+  $("#ruleBody").querySelectorAll("[data-op]").forEach(b => b.onclick = () => ruleOp(b.closest("tr").dataset.rule, b.dataset.op, b));
+}
+async function ruleOp(id, op, btn) {
+  const row = btn.closest("tr"), pvrow = row.nextElementSibling, pv = pvrow.querySelector(".pv");
+  if (op === "toggle") { await api("/api/scrum/rule", {id, op, enabled: btn.dataset.en === "1"}).catch(e => alert(e.message)); return loadAuto(); }
+  pvrow.classList.remove("hidden");
+  if (op === "delete") {      // xem trước (luật vai trò, cảnh báo) rồi mới xoá
+    pv.textContent = "Đang kiểm tra…";
+    let r; try { r = await api("/api/scrum/rule", {id, op: "delete"}); } catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+    pv.innerHTML = showBox(r.preview, "Xoá nhiệm vụ tự động") + `<div class="actions"><button class="primary" data-ok="1">Đồng ý xoá</button><button data-ok="0">Huỷ</button></div></div>`;
+    pv.querySelector('[data-ok="1"]').onclick = async e => { e.target.disabled = true;
+      try { await api("/api/scrum/rule", {id, op: "delete", execute: true}); loadAuto(); } catch (x) { pv.innerHTML = `<span class="err">${esc(x.message)}</span>`; } };
+    pv.querySelector('[data-ok="0"]').onclick = () => pvrow.classList.add("hidden");
+    return;
+  }
+  pv.textContent = "Đang soạn tin…";
+  let r; try { r = await api("/api/scrum/rule", {id, op: "preview"}); } catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  pv.innerHTML = `<b>${esc(r.rule)}</b> · ${esc(r.sprint || "")}` + (r.notes || []).map(n => `<div class="err">⚠ ${esc(n)}</div>`).join("") +
+    (r.messages.length ? r.messages.map(m => `<div style="margin-top:8px"><b>→ ${esc(m.to)}</b><div>${md(m.text)}</div></div>`).join("") : "<div>Không có tin nào để gửi.</div>") +
+    (op === "send" && r.messages.length ? `<div class="actions" style="margin-top:8px"><button class="primary" data-ok="1">Gửi ${r.messages.length} tin này</button> <button data-ok="0">Huỷ</button></div>` : "");
+  const ok = pv.querySelector('[data-ok="1"]');
+  if (ok) { ok.onclick = async () => { ok.disabled = true; try { const x = await api("/api/scrum/rule", {id, op: "send"});
+              pv.innerHTML = `✓ ${esc((x.sent || []).join(", ") || x.fallback || x.message || "xong")}` + (x.errors ? `<div class="err">${esc(x.errors.join("; "))}</div>` : ""); }
+            catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
+            pv.querySelector('[data-ok="0"]').onclick = () => pvrow.classList.add("hidden"); }
+}
+
+/* Form thêm nhiệm vụ theo mốc sprint: Xem trước (quy đổi, luật vai trò) -> Đồng ý mới lưu */
+$("#ruleNew").onclick = () => {
+  const f = $("#ruleForm");
+  if (!f.classList.contains("hidden")) { f.classList.add("hidden"); return; }
+  const opt = o => Object.entries(o).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  f.innerHTML = `<div class="aform">
+    <label>Việc cần làm<select name="action">${opt(ACTIONS)}</select></label>
+    <label>Mốc<select name="event">${opt(EVENTS)}</select></label>
+    <label class="off">Số ngày so với mốc<span style="display:flex;gap:6px"><input name="days" type="number" min="0" max="30" value="0" style="width:80px">
+      <select name="dir"><option value="-1">trước</option><option value="1">sau</option></select></span></label>
+    <label>Giờ<input name="time" type="time" value="09:00"></label>
+    <label>Tên (tuỳ chọn)<input name="name" placeholder="vd Nhắc đóng sprint"></label>
+    <label class="wide vsl">Value stream<span class="vsbox"><label><input type="checkbox" name="vsall" checked> Mọi VS</label>
+      ${AUTO.vs.map(v => `<label><input type="checkbox" name="vs" value="${esc(v.name)}"> ${esc(v.name)}</label>`).join("")}</span></label>
+    <label class="via">Gửi qua<select name="via"><option value="dm">Nhắn riêng từng PM</option><option value="channel">Đăng kênh của VS</option></select></label>
+    <label class="wide msgf">Nội dung (dùng được {sprint} {start} {end})<textarea name="message" placeholder="vd Bắt đầu {sprint}, kết thúc {end}"></textarea></label>
+    <label class="msgf">Kênh Mattermost<input name="channel" placeholder="vd dev/general"></label>
+    <label class="msgf">Người nhận thêm<input name="people" placeholder="Tên, cách nhau bởi dấu phẩy"></label>
+    <div class="actions"><button class="primary" data-f="preview">Xem trước</button><button data-f="close">Đóng</button></div>
+    <div class="wide fout" style="grid-column:1/-1"></div></div>`;
+  f.classList.remove("hidden");
+  const q = n => f.querySelector(`[name="${n}"]`);
+  const sync = () => {
+    const msg = q("action").value === "message";
+    f.querySelectorAll(".msgf").forEach(x => x.classList.toggle("hidden", !msg));
+    f.querySelector(".via").classList.toggle("hidden", msg);
+    f.querySelector(".off").classList.toggle("hidden", q("event").value === "daily");
+  };
+  f.onchange = e => {
+    if (e.target.name === "vs" && e.target.checked) q("vsall").checked = false;
+    if (e.target.name === "vsall" && e.target.checked) f.querySelectorAll('[name="vs"]').forEach(x => x.checked = false);
+    sync();
+  };
+  sync();
+  const rule = () => {
+    const vs = [...f.querySelectorAll('[name="vs"]:checked')].map(x => x.value), msg = q("action").value === "message";
+    const r = {action: q("action").value, event: q("event").value, time: q("time").value || "09:00",
+               offset_days: q("event").value === "daily" ? 0 : (+q("days").value || 0) * (+q("dir").value),
+               vs: q("vsall").checked || !vs.length ? ["all"] : vs, name: q("name").value.trim()};
+    if (msg) Object.assign(r, {message: q("message").value.trim(), channel: q("channel").value.trim(),
+                               people: q("people").value.split(",").map(x => x.trim()).filter(Boolean)});
+    else r.via = q("via").value;
+    return r;
+  };
+  f.onclick = async e => {
+    const b = e.target.closest("[data-f]"); if (!b) return;
+    e.preventDefault();
+    const out = f.querySelector(".fout");
+    if (b.dataset.f === "close") { f.classList.add("hidden"); return; }
+    if (b.dataset.f === "preview") {
+      out.textContent = "Đang kiểm tra…";
+      try { const r = await api("/api/scrum/rule", {op: "add", rule: rule()});
+            out.innerHTML = showBox(r.preview, "Thêm nhiệm vụ tự động") + `<div class="actions"><button class="primary" data-f="save">Đồng ý lưu</button><button data-f="cancel">Huỷ</button></div></div>`; }
+      catch (x) { out.innerHTML = `<span class="err">${esc(x.message)}</span>`; }
+    }
+    if (b.dataset.f === "cancel") out.innerHTML = "";
+    if (b.dataset.f === "save") {
+      b.disabled = true;
+      try { const r = await api("/api/scrum/rule", {op: "add", rule: rule(), execute: true});
+            f.classList.add("hidden"); await loadAuto();
+            const row = document.querySelector(`#ruleBody tr[data-rule="${r.rule}"]`); if (row) row.classList.add("cur"); }
+      catch (x) { out.innerHTML = `<span class="err">${esc(x.message)}</span>`; }
+    }
+  };
+};
+
+/* Quy tắc tự cập nhật nhiệm vụ quan trọng (danh sách cá nhân, chỉ đọc Jira: lưu ngay) */
+function renderWatch() {
+  $("#impRules").innerHTML = AUTO.watch.length ? `<table><thead><tr><th>Id</th><th>Nhiệm vụ</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
+    AUTO.watch.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
+        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}</td>
+      <td>${r.count ?? "—"}</td><td class="muted">${hhmm(r.last_run)}</td>
+      <td class="muted">${r.enabled ? hhmm(r.next) : "đang tắt"}</td>
+      <td style="white-space:nowrap"><button class="ask-btn" data-rop="refresh" data-id="${esc(r.id)}">Chạy ngay</button>
+        <button class="ask-btn" data-rop="rule_toggle" data-en="${r.enabled ? 0 : 1}" data-id="${esc(r.id)}">${r.enabled ? "Tắt" : "Bật"}</button>
+        <button class="ask-btn" data-rop="rule_delete" data-id="${esc(r.id)}">Xoá</button></td></tr>`).join("") + "</tbody></table>"
+    : "Chưa có nhiệm vụ nào. Bấm <b>+ Thêm nhiệm vụ</b> hoặc tạo bằng chat.";
+}
+$("#impRules").onclick = async e => {
+  const b = e.target.closest("[data-rop]"); if (!b) return;
+  if (b.dataset.rop === "rule_delete" && !confirm(`Xoá nhiệm vụ ${b.dataset.id}? Các việc chỉ do nhiệm vụ này thêm vào danh sách quan trọng cũng bị bỏ.`)) return;
+  b.disabled = true;
+  await api("/api/important", {op: b.dataset.rop, id: b.dataset.id, enabled: b.dataset.en === "1"}).catch(x => alert(x.message));
+  loadAuto();
+};
+$("#watchNew").onclick = () => {
+  const f = $("#watchForm");
+  if (!f.classList.contains("hidden")) { f.classList.add("hidden"); return; }
+  f.innerHTML = `<div class="aform">
+    <label>Project hoặc value stream<input name="project" placeholder="vd VS1"></label>
+    <label>Chu kỳ<span style="display:flex;gap:6px"><input name="every" type="number" min="1" value="10" style="width:80px">
+      <select name="unit"><option value="1">phút</option><option value="60">giờ</option></select></span></label>
+    <label>Tên (tuỳ chọn)<input name="name" placeholder="vd Việc của VS1"></label>
+    <label class="wide">Điều kiện JQL thêm (tuỳ chọn)<input name="jql" placeholder="vd priority in (Highest, High) AND assignee = lanbt"></label>
+    <label class="wide" style="flex-direction:row;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" name="open" checked> Chỉ việc chưa xong (tự bỏ khỏi danh sách khi Done)</label>
+    <div class="actions"><button class="primary" data-f="add">Thêm</button><button data-f="close">Đóng</button><span class="fout"></span></div></div>`;
+  f.classList.remove("hidden");
+  const q = n => f.querySelector(`[name="${n}"]`);
+  f.onclick = async e => {
+    const b = e.target.closest("[data-f]"); if (!b) return;
+    e.preventDefault();
+    if (b.dataset.f === "close") { f.classList.add("hidden"); return; }
+    const out = f.querySelector(".fout");
+    if (!q("project").value.trim() && !q("jql").value.trim()) { out.innerHTML = '<span class="err">Nhập project / value stream hoặc điều kiện JQL</span>'; return; }
+    b.disabled = true; out.textContent = "Đang chạy thử trên Jira…";
+    try { const r = await api("/api/important", {op: "rule_add", rule: {project: q("project").value, jql: q("jql").value, name: q("name").value,
+                                                  interval: (+q("every").value || 10) * (+q("unit").value), only_open: q("open").checked}});
+          f.classList.add("hidden"); await loadAuto();
+          if (r.added) alert(`Đã thêm ${r.id}: ${r.count} việc vào tab Nhiệm vụ quan trọng.`); }
+    catch (x) { out.innerHTML = `<span class="err">${esc(x.message)}</span>`; b.disabled = false; }
+  };
 };
 
 /* ---------- Tab Scrum ---------- */
@@ -685,32 +1022,8 @@ async function loadScrum() {
   $("#vsBody").innerHTML = d.vs.length ? `<table><thead><tr><th>VS</th><th>Mã</th><th>PM</th><th>Project</th><th>Kênh</th></tr></thead><tbody>` +
     d.vs.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.code || "")}</td><td>${esc(v.pms.join(", ") || "—")}</td><td>${esc((v.projects || []).join(", "))}</td><td>${esc(v.channel || "")}</td></tr>`).join("") + "</tbody></table>"
     : "Chưa khai báo VS nào.";
-  $("#ruleBody").innerHTML = d.rules.length ? `<table><thead><tr><th>Id</th><th>Quy tắc</th><th>Lần chạy tới</th><th>Gần nhất</th><th></th></tr></thead><tbody>` +
-    d.rules.map(r => { const l = (r.last || [])[0];
-      return `<tr data-rule="${esc(r.id)}"><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span></td>
-      <td>${r.enabled ? esc(r.next.join(", ") || "—") : '<span class="muted">đang tắt</span>'}</td>
-      <td class="muted">${l ? esc(l.at.replace("T", " ")) + (l.error ? ` <span class="err">${esc(l.error)}</span>` : l.sent ? " · gửi " + esc(l.sent.join(", ")) : l.fallback ? " · " + esc(l.fallback) : "") : "—"}</td>
-      <td style="white-space:nowrap"><button class="ask-btn" data-op="preview">Xem trước</button> <button class="ask-btn" data-op="send">Gửi ngay</button>
-        <button class="ask-btn" data-op="toggle" data-en="${r.enabled ? 0 : 1}">${r.enabled ? "Tắt" : "Bật"}</button></td></tr>
-      <tr class="pvrow hidden"><td colspan="5"><div class="pv"></div></td></tr>`; }).join("") + "</tbody></table>"
-    : "Chưa có quy tắc nào.";
-  $("#ruleBody").querySelectorAll("[data-op]").forEach(b => b.onclick = () => ruleOp(b.closest("tr").dataset.rule, b.dataset.op, b));
   $("#cfPage").value = d.confluence.page || ""; $("#cfUser").value = d.confluence.user || "";
   $("#cfPass").placeholder = d.confluence.password_set ? "Mật khẩu đã đặt (để trống = giữ nguyên)" : "Mật khẩu";
-}
-async function ruleOp(id, op, btn) {
-  const row = btn.closest("tr"), pvrow = row.nextElementSibling, pv = pvrow.querySelector(".pv");
-  if (op === "toggle") { await api("/api/scrum/rule", {id, op, enabled: btn.dataset.en === "1"}).catch(e => alert(e.message)); return loadScrum(); }
-  pvrow.classList.remove("hidden"); pv.textContent = "Đang soạn tin…";
-  let r; try { r = await api("/api/scrum/rule", {id, op: "preview"}); } catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
-  pv.innerHTML = `<b>${esc(r.rule)}</b> · ${esc(r.sprint || "")}` + (r.notes || []).map(n => `<div class="err">⚠ ${esc(n)}</div>`).join("") +
-    (r.messages.length ? r.messages.map(m => `<div style="margin-top:8px"><b>→ ${esc(m.to)}</b><div>${md(m.text)}</div></div>`).join("") : "<div>Không có tin nào để gửi.</div>") +
-    (op === "send" && r.messages.length ? `<div class="actions" style="margin-top:8px"><button class="primary" data-ok="1">Gửi ${r.messages.length} tin này</button> <button data-ok="0">Huỷ</button></div>` : "");
-  const ok = pv.querySelector('[data-ok="1"]');
-  if (ok) { ok.onclick = async () => { ok.disabled = true; try { const x = await api("/api/scrum/rule", {id, op: "send"});
-              pv.innerHTML = `✓ ${esc((x.sent || []).join(", ") || x.fallback || x.message || "xong")}` + (x.errors ? `<div class="err">${esc(x.errors.join("; "))}</div>` : ""); }
-            catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
-            pv.querySelector('[data-ok="0"]').onclick = () => pvrow.classList.add("hidden"); }
 }
 $("#calSync").onclick = async () => {
   $("#calSync").disabled = true; $("#calInfo").textContent = "Đang đọc trang Confluence…";

@@ -1538,7 +1538,8 @@ def important_list(only_open: bool = False) -> dict:
 
 
 def important_add(issues=None, text: str | None = None, jql: str | None = None, note: str | None = None,
-                  max_items: int = 30) -> dict:
+                  max_items: int = 30, remind_at: str | None = None, repeat: str | None = None,
+                  every_minutes=None) -> dict:
     keys = [str(k).strip().upper() for k in _as_list(issues) if str(k).strip()]
     bad = [k for k in keys if not _KEY_RX.match(k)]
     if bad:
@@ -1558,7 +1559,15 @@ def important_add(issues=None, text: str | None = None, jql: str | None = None, 
         added, existed = important.add_issues(found, note)
         out.update({"added": added, **({"already": existed} if existed else {})})
     if text:
-        out["added_text"] = important.fmt(important.add_text(text, note))
+        it = important.add_text(text, note)
+        if remind_at or repeat:
+            it = important.set_remind(it["id"], remind_at, None, repeat or "none", every_minutes)
+        out["added_text"] = important.fmt(it)
+    elif (remind_at or repeat) and len(keys) == 1 and out.get("added") is not None:
+        it = next(x for x in important.data()["items"] if x.get("key") == keys[0])
+        out["remind"] = important.fmt(important.set_remind(it["id"], remind_at, None, repeat or "none", every_minutes))
+    if (remind_at or repeat) and important.notify_hint():
+        out["note"] = important.notify_hint()
     if missing:
         out["not_found"] = missing
     return out
@@ -1574,6 +1583,26 @@ def important_remove(ids=None, issues=None, done: bool = False) -> dict:
         raise NoChange({"message": "Không có nhiệm vụ nào khớp để bỏ"})
     return {"saved": "important.json", "removed": gone,
             "note": "Các quy tắc tự cập nhật sẽ không thêm lại những việc này (thêm tay thì bỏ chặn)"}
+
+
+def important_remind(id=None, issue: str | None = None, remind_at: str | None = None, repeat: str | None = None,
+                     every_minutes=None, enabled=None, off: bool = False) -> dict:
+    """Đặt / đổi / tắt / bỏ lịch nhắc cho một nhiệm vụ quan trọng có sẵn (theo # hoặc mã issue)."""
+    items = important.data()["items"]
+    it = None
+    if id not in (None, ""):
+        it = next((x for x in items if x["id"] == int(str(id).lstrip("#"))), None)
+    elif issue:
+        it = next((x for x in items if x.get("key") == str(issue).strip().upper()), None)
+    if not it:
+        raise ResolveError({"error": f"Không có nhiệm vụ {id or issue} trong danh sách quan trọng",
+                            "items": [important.fmt(x) for x in items[:30]]})
+    if off or enabled is not None:
+        it = important.update_remind(it["id"], enabled=enabled, off=off)
+    else:
+        it = important.set_remind(it["id"], remind_at, None, repeat or "none", every_minutes)
+    return {"saved": "important.json", "item": important.fmt(it),
+            **({"note": important.notify_hint()} if important.notify_hint() and not off else {})}
 
 
 def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[str, str]:
@@ -1753,12 +1782,28 @@ TOOLS = {
     "important_add": {
         "fn": important_add, "write": False, "refresh_prompt": True,
         "desc": "THÊM vào nhiệm vụ quan trọng (danh sách cá nhân, không sửa Jira): mã issue ('đánh dấu ABC-12 là quan trọng'), "
-                "một lần theo JQL ('thêm mọi việc Highest của project X'), hoặc việc ngoài Jira (text). "
+                "một lần theo JQL ('thêm mọi việc Highest của project X'), hoặc việc ngoài Jira (text), kèm lịch nhắc nếu cần "
+                "('việc quan trọng: gọi khách VNPay, nhắc 9h sáng mỗi ngày làm việc' -> text, remind_at='09:00', repeat=weekdays). "
                 "Muốn TỰ ĐỘNG cập nhật định kỳ thì dùng important_watch.",
         "params": {"issues": ("array", "Mã issue, vd ['ABC-12']", False),
                    "jql": ("string", "JQL để thêm một lần các việc khớp", False),
                    "text": ("string", "Việc ngoài Jira", False), "note": ("string", "Lý do / ghi chú", False),
-                   "max_items": ("integer", "Số việc tối đa khi thêm theo JQL (mặc định 30)", False)},
+                   "max_items": ("integer", "Số việc tối đa khi thêm theo JQL (mặc định 30)", False),
+                   "remind_at": ("string", "Nhắc lúc 'YYYY-MM-DD HH:MM' hoặc chỉ 'HH:MM' (tự quy đổi 'mai 9h', 'thứ 2 8h30')", False),
+                   "repeat": ("string", "none (một lần, mặc định) / daily / weekdays (T2–T6) / weekly / interval", False),
+                   "every_minutes": ("integer", "repeat=interval: mỗi N phút (2 tiếng = 120)", False)},
+    },
+    "important_remind": {
+        "fn": important_remind, "write": False, "refresh_prompt": True,
+        "desc": "LỊCH NHẮC cho một nhiệm vụ quan trọng ĐÃ CÓ (theo số # hoặc mã issue): đặt / đổi giờ và kiểu lặp, tắt / bật "
+                "(enabled), bỏ (off=true). Tới giờ nhắn riêng Mattermost (nếu bật) và hiện ở thanh Nhắc nhở trên web, lặp tới khi "
+                "người dùng bấm Xong. Vd 'nhắc #3 mỗi sáng 9h' -> id=3, remind_at='09:00', repeat=daily; 'nhắc ABC-7 2 tiếng một lần' "
+                "-> issue=ABC-7, repeat=interval, every_minutes=120; 'thôi nhắc #3' -> off=true.",
+        "params": {"id": ("string", "Số nhiệm vụ, vd 3", False), "issue": ("string", "Hoặc mã issue", False),
+                   "remind_at": ("string", "'YYYY-MM-DD HH:MM' hoặc 'HH:MM'", False),
+                   "repeat": ("string", "none / daily / weekdays / weekly / interval", False),
+                   "every_minutes": ("integer", "repeat=interval: số phút", False),
+                   "enabled": ("boolean", "Bật / tắt tạm", False), "off": ("boolean", "Bỏ lịch nhắc", False)},
     },
     "important_remove": {
         "fn": important_remove, "write": False, "refresh_prompt": True,

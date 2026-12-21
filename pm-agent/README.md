@@ -197,6 +197,15 @@ Tab **Nhiệm vụ quan trọng** là danh sách việc bạn muốn theo dõi s
 | "Việc ưu tiên cao của VS Payment, 30 phút 1 lần" | Quy tắc theo value stream (các project của VS) + điều kiện JQL |
 | "Đổi w1 sang 1 giờ", "Tắt w1", "Xoá w1" | Sửa / tắt / xoá quy tắc |
 | "Nhiệm vụ quan trọng của tôi có gì đáng lo?" | Liệt kê, nêu việc có cảnh báo trước |
+| "Việc quan trọng: gọi lại khách VNPay, nhắc 9h sáng mỗi ngày làm việc" | Thêm việc ngoài Jira kèm lịch nhắc |
+| "Nhắc #3 hai tiếng một lần", "Nhắc ABC-7 lúc 16h thứ 6", "Thôi nhắc #3" | Đặt / đổi / bỏ lịch nhắc cho việc đã có |
+
+**Nhắc nhở.** Việc cần nhắc mà không có trên Jira (hoặc issue trong danh sách) có thể gắn lịch nhắc: một lần, hằng ngày, ngày làm việc (T2–T6), hằng tuần, hoặc mỗi N phút/giờ. Tới giờ:
+- nhắn riêng Mattermost cho bạn (nếu bật);
+- hiện ở thanh **⏰ Đến giờ nhắc** đầu khung chat, có nút **Xong** (thôi nhắc) và **Để sau** (ẩn đến lần nhắc tới);
+- thông báo của trình duyệt (trình duyệt hỏi quyền khi bạn tạo nhắc nhở trên form).
+
+Nhắc lặp lại cho tới khi bấm Xong. Máy tắt đúng giờ thì khi bật lại chỉ nhắc bù một lần. Thêm / tắt / xoá nhắc nhở ở tab **Tự động hoá** hoặc qua chat.
 
 **Mỗi lần quy tắc chạy:**
 - việc mới khớp được thêm vào;
@@ -208,10 +217,9 @@ Việc bạn đã bỏ sẽ không bị quy tắc thêm lại; muốn theo dõi 
 **Trên tab:**
 - số liệu: đang mở, quá hạn, sắp đến hạn, chưa giao;
 - bảng việc kèm nguồn (thêm tay / quy tắc w1) và cờ cảnh báo, gồm cả "Vừa đổi: In Progress → Review";
-- bảng quy tắc với các nút Chạy ngay / Tắt / Xoá;
 - tab tự tải lại 30 giây một lần.
 
-Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
+Các quy tắc tự cập nhật nằm ở tab **Tự động hoá** (thêm bằng form hoặc chat; Chạy ngay / Tắt / Xoá). Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
 
 ## Phạm vi giám sát
 
@@ -328,7 +336,7 @@ Bổ sung trong `directory.json`:
 
 ## Scrum Master: lịch sprint, value stream, lịch nhắc tự động
 
-Đặt `ME_ROLE=sm`. Tab **Scrum** trên web hiển thị lịch sprint, các VS và PM, các lịch nhắc, và form kết nối Confluence.
+Đặt `ME_ROLE=sm`. Tab **Scrum** trên web hiển thị lịch sprint, các VS và PM, và form kết nối Confluence. Các lịch nhắc nằm ở tab **Tự động hoá** (thêm / xoá ngay trên tab hoặc qua chat).
 
 Với Scrum Master, tab **Giám sát** mặc định bị ẩn. Muốn hiện: đặt `UI_SHOW_MONITOR=true` trong `.env`, hoặc gõ trong chat *"hiện tab giám sát"* (giao diện đổi ngay, không cần tải lại). *"Ẩn tab giám sát"* / *"để mặc định"* để đổi lại. Công cụ giám sát trong chat vẫn dùng được khi tab bị ẩn.
 
@@ -487,8 +495,16 @@ Script thử lần lượt cho Jira, Gitea, LiteLLM, Mattermost: phân giải t�
 
 ## Giao diện web
 
+Màn hình chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác hiện ở nửa phải. Kéo thanh dọc ở giữa để đổi kích thước hai nửa (nhấp đúp để chia đôi lại; phím ← → khi thanh đang được chọn). Kích thước và tab đang mở được nhớ cho lần sau. Trên điện thoại vẫn chuyển tab như cũ.
+
 - **Trò chuyện**: gõ yêu cầu bằng tiếng Việt và xem từng bước agent đang làm. Khi agent muốn tạo, giao, sửa hoặc chuyển trạng thái issue, một khung **Đồng ý / Huỷ** hiện ra; chỉ khi bạn bấm Đồng ý thì thay đổi mới được ghi vào Jira.
 - **Giám sát**: bảng đối chiếu Jira và Gitea có số liệu tổng hợp và cờ cảnh báo. Bảng này chạy trực tiếp, không qua LLM, nên nhanh. Nút "Hỏi trợ lý" trên mỗi dòng sẽ chuyển issue đó sang khung chat để trợ lý phân tích và đề xuất việc cần làm.
+- **Nhiệm vụ quan trọng**: danh sách việc bạn theo dõi sát (xem mục *Nhiệm vụ quan trọng*).
+- **Tự động hoá**: các nhiệm vụ trợ lý tự chạy, mỗi loại có nút **+ Thêm nhiệm vụ** và nút **Xoá** trên từng dòng:
+  - *Lịch nhắc theo sprint*: chọn việc cần làm, mốc (kết thúc / bắt đầu sprint / hằng ngày), số ngày trước hoặc sau, giờ, VS. Bấm **Xem trước** để thấy lần chạy tới và cảnh báo, rồi **Đồng ý lưu**. Xoá cũng có bước xác nhận. Ngoài ra có Xem trước tin / Gửi ngay / Tắt.
+  - *Nhắc nhở nhiệm vụ quan trọng*: chọn nhiệm vụ có sẵn hoặc nhập việc mới không có trên Jira, chọn lặp lại, ngày, giờ. Có Xong / Tắt / Xoá.
+  - *Tự cập nhật nhiệm vụ quan trọng*: nhập project hoặc value stream, chu kỳ, điều kiện JQL thêm. Có Chạy ngay / Tắt / Xoá.
+- **Scrum**: lịch sprint, value stream và PM, kết nối Confluence.
 - Đăng nhập bằng `WEB_PASSWORD` trong `.env`. Mỗi trình duyệt có ngữ cảnh hội thoại riêng; bấm "Cuộc mới" để xoá ngữ cảnh.
 - Dùng được trên điện thoại.
 

@@ -69,6 +69,8 @@ DIRECTORY_GUIDE = """- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_upda
   "thêm việc: chuẩn bị demo" -> important_add; "bỏ ABC-12 / #3 khỏi nhiệm vụ quan trọng" -> important_remove;
   "cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần" -> important_watch(project, interval_minutes) (tự chạy định kỳ);
   "đổi w1 sang 30 phút", "tắt / xoá w1" -> important_watch(id=...); "nhiệm vụ quan trọng của tôi" -> important_list.
+  Việc quan trọng NGOÀI JIRA cần nhắc lặp lại / đến khi xong ("việc quan trọng: gửi báo cáo cho sếp, nhắc 4h chiều mỗi thứ 6")
+  -> important_add(text, remind_at, repeat); đặt / đổi / bỏ lịch nhắc cho việc đã có -> important_remind.
   Phân biệt với note_add (ghi chú / nhắc nhở theo giờ) và schedule_add (gửi tin theo mốc sprint)."""
 
 
