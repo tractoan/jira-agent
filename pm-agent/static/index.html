@@ -122,7 +122,11 @@
   .actbox .msg { font-size: 13px; }
   .actbox .confirm { margin-top: 0; }
   tr.isdone td { opacity: .55; }
-  #scrum { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; }
+  #important .imp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #important .imp-head h2 { margin: 0; font-size: 18px; }
+  #important td .note { color: var(--muted); font-size: 13px; }
+  .src { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; background: var(--bg); color: var(--muted); margin: 0 4px 2px 0; }
+  #scrum, #important { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .card h3 { margin: 0 0 8px; font-size: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .card table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -140,7 +144,7 @@
   @media (max-width: 720px) {
     header { flex-wrap: wrap; padding: 8px 12px; gap: 6px; }
     header .meta { display: none; }
-    header nav { margin-left: 0; width: 100%; }
+    header nav { margin-left: 0; width: 100%; flex-wrap: wrap; }
     header nav button { flex: 1; padding: 6px 4px; font-size: 14px; }
     .stat { min-width: 0; flex: 1 1 40%; padding: 8px 10px; }
     #monInfo { width: 100%; word-break: break-word; }
@@ -173,6 +177,7 @@
     </div>
     <nav>
       <button data-view="chat" class="on">Trò chuyện</button>
+      <button data-view="important">Nhiệm vụ quan trọng</button>
       <button data-view="monitor">Giám sát</button>
       <button data-view="scrum">Scrum</button>
       <button id="resetBtn" title="Xoá ngữ cảnh hội thoại">Cuộc mới</button>
@@ -190,6 +195,21 @@
           <button class="primary" id="sendBtn">Gửi</button>
         </div>
         <div class="hint">Enter để gửi · Shift+Enter xuống dòng · Mọi thao tác thay đổi Jira đều cần bạn bấm Đồng ý</div>
+      </div>
+    </section>
+    <section class="view hidden" id="view-important">
+      <div id="important">
+        <div class="imp-head"><h2>Nhiệm vụ quan trọng</h2>
+          <button class="primary" id="impRefresh">Cập nhật từ Jira</button>
+          <label class="muted"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
+          <span class="muted" id="impInfo"></span></div>
+        <div class="stats" id="impStats"></div>
+        <div id="impBody" class="muted">Đang tải…</div>
+        <div class="card"><h3>Quy tắc tự cập nhật</h3><div id="impRules" class="muted"></div>
+          <div class="hint">Thêm / bớt bằng khung chat, ví dụ: <i>"Đánh dấu ABC-12 là nhiệm vụ quan trọng"</i>,
+            <i>"Bỏ ABC-12 khỏi nhiệm vụ quan trọng"</i>, <i>"Thêm việc quan trọng: chuẩn bị demo cho khách thứ 6"</i>,
+            <i>"Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"</i>, <i>"Đổi w1 sang 30 phút"</i>, <i>"Tắt w1"</i>.
+            Quy tắc tự chạy khi trợ lý web đang mở.</div></div>
       </div>
     </section>
     <section class="view hidden" id="view-scrum">
@@ -393,7 +413,7 @@ async function poll() {
   let s; try { s = await api("/api/poll"); } catch { return; }
   const nearBottom = $("#messages").scrollHeight - $("#messages").scrollTop - $("#messages").clientHeight < 80;
   if (s.history.length !== lastHistoryLen) {
-    if (lastHistoryLen >= 0 && s.state === "idle") refreshMe();   // vai trò / phạm vi có thể vừa đổi
+    if (lastHistoryLen >= 0 && s.state === "idle") { refreshMe(); if (impVisible()) loadImportant(); }   // vai trò / phạm vi có thể vừa đổi
     renderHistory(s.history); lastHistoryLen = s.history.length; lastLive = "";
   }
   const live = JSON.stringify([s.state, s.logs, s.pending]);
@@ -422,6 +442,7 @@ document.querySelectorAll("nav [data-view]").forEach(b => b.onclick = () => {
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + b.dataset.view));
   if (b.dataset.view === "monitor" && !$("#monBody table")) loadReport();
   if (b.dataset.view === "scrum") loadScrum();
+  if (b.dataset.view === "important") loadImportant();
 });
 
 /* ---------- Giám sát ---------- */
@@ -588,6 +609,68 @@ $("#fPerson").onchange = e => { FILTER.person = e.target.value; renderTable(); }
 $("#fFlag").onchange = e => { FILTER.flag = e.target.checked; renderTable(); };
 $("#fSprint").onchange = e => { FILTER.sprint = e.target.value; renderTable(); };
 $("#refreshBtn").onclick = loadReport;
+
+/* ---------- Tab Nhiệm vụ quan trọng ---------- */
+let IMP = null, impTimer = null;
+const impVisible = () => !$("#view-important").classList.contains("hidden");
+const hhmm = t => t ? t.replace("T", " ").slice(5, 16) : "—";
+async function loadImportant() {
+  clearTimeout(impTimer);
+  try { IMP = await api("/api/important"); renderImportant(); }
+  catch (e) { if (e.message !== "401") $("#impBody").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  impTimer = setTimeout(() => { if (impVisible()) loadImportant(); }, 30000);   // quy tắc chạy nền, tab tự làm mới
+}
+function renderImportant() {
+  const all = IMP.items || [], hide = $("#impOpen").checked;
+  const items = all.filter(i => !(hide && i.done));
+  const open = all.filter(i => !i.done), cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
+  $("#impStats").innerHTML = [[open.length, "Đang mở"], [cnt(/QUÁ HẠN/), "Quá hạn"], [cnt(/Sắp đến hạn/), "Sắp đến hạn"],
+    [cnt(/CHƯA GIAO/), "Chưa giao"], [all.length - open.length, "Đã xong"]]
+    .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  $("#impInfo").textContent = IMP.refreshed_at ? "Cập nhật lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16) : "";
+  const base = (me.jira_url || "").replace(/\/$/, "");
+  $("#impBody").innerHTML = items.length ? `<table class="mon"><thead><tr><th>#</th><th>Nhiệm vụ</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Nguồn</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
+    items.map(i => `<tr class="${i.done ? "isdone" : ""}">
+      <td data-l="#">${i.id}</td>
+      <td data-l="Nhiệm vụ">${i.key ? `<a class="key" href="${esc(base)}/browse/${esc(i.key)}" target="_blank" rel="noopener">${esc(i.key)}</a> ` : ""}${esc(i.summary || i.text || "")}
+        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ""}</td>
+      <td data-l="Người làm">${esc(i.assignee || (i.key ? "—" : ""))}</td>
+      <td data-l="Trạng thái" class="nowrap">${i.key ? esc(i.status || "") : (i.done ? "Xong" : "Đang mở")}${i.priority ? `<div class="muted">${esc(i.priority)}</div>` : ""}</td>
+      <td data-l="Hạn" class="nowrap">${esc(i.duedate || "")}</td>
+      <td data-l="Nguồn">${i.manual ? '<span class="src">thêm tay</span>' : ""}${i.sources.map(r => `<span class="src">quy tắc ${esc(r)}</span>`).join("")}</td>
+      <td data-l="Cảnh báo">${i.flags.map(f => `<span class="flag ${/QUÁ HẠN|KHÔNG TÌM THẤY|CHƯA GIAO/.test(f) ? "bad" : /Vừa đổi/.test(f) ? "good" : ""}">${esc(f)}</span>`).join("")}</td>
+      <td style="white-space:nowrap">${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`).join("") + "</tbody></table>"
+    : `<p class="muted">${all.length ? "Mọi nhiệm vụ đều đã xong." : 'Chưa có nhiệm vụ quan trọng. Thêm bằng chat, ví dụ: <i>"Đánh dấu ABC-12 là quan trọng"</i> hoặc <i>"Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"</i>.'}</p>`;
+  $("#impRules").innerHTML = IMP.rules.length ? `<table><thead><tr><th>Id</th><th>Quy tắc</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
+    IMP.rules.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
+        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}</td>
+      <td>${r.count ?? "—"}</td><td class="muted">${hhmm(r.last_run)}</td>
+      <td class="muted">${r.enabled ? hhmm(r.next) : "đang tắt"}</td>
+      <td style="white-space:nowrap"><button class="ask-btn" data-rop="refresh" data-id="${esc(r.id)}">Chạy ngay</button>
+        <button class="ask-btn" data-rop="rule_toggle" data-en="${r.enabled ? 0 : 1}" data-id="${esc(r.id)}">${r.enabled ? "Tắt" : "Bật"}</button>
+        <button class="ask-btn" data-rop="rule_delete" data-id="${esc(r.id)}">Xoá</button></td></tr>`).join("") + "</tbody></table>"
+    : "Chưa có quy tắc nào.";
+}
+$("#impOpen").onchange = () => IMP && renderImportant();
+$("#impBody").onclick = async e => {
+  const b = e.target.closest("[data-iop]"); if (!b) return;
+  b.disabled = true;
+  await api("/api/important", {op: b.dataset.iop, id: +b.dataset.id, done: b.dataset.done === "1"}).catch(x => alert(x.message));
+  loadImportant();
+};
+$("#impRules").onclick = async e => {
+  const b = e.target.closest("[data-rop]"); if (!b) return;
+  if (b.dataset.rop === "rule_delete" && !confirm(`Xoá quy tắc ${b.dataset.id}? Các việc chỉ do quy tắc này thêm cũng bị bỏ khỏi danh sách.`)) return;
+  b.disabled = true;
+  await api("/api/important", {op: b.dataset.rop, id: b.dataset.id, enabled: b.dataset.en === "1"}).catch(x => alert(x.message));
+  loadImportant();
+};
+$("#impRefresh").onclick = async () => {
+  $("#impRefresh").disabled = true; $("#impInfo").textContent = "Đang lấy từ Jira…";
+  try { await api("/api/important", {op: "refresh"}); } catch (e) { alert(e.message); }
+  finally { $("#impRefresh").disabled = false; }
+  loadImportant();
+};
 
 /* ---------- Tab Scrum ---------- */
 async function loadScrum() {

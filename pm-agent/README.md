@@ -183,6 +183,36 @@ Khi Jira không có thông tin bạn quản lý ai hay quản lý project nào, 
 
 Agent tự đổi "mai", "thứ 2 tuần sau", "cuối tháng" thành ngày cụ thể; ngày hôm nay được tính lại cho mỗi cuộc trò chuyện. Ghi chú lưu trong `notes.json` trên máy bạn. File này là ghi chú cá nhân nên nằm trong `.gitignore`, không đẩy lên Gitea. Thêm và sửa ghi chú không cần bấm xác nhận.
 
+## Nhiệm vụ quan trọng
+
+Tab **Nhiệm vụ quan trọng** là danh sách việc bạn muốn theo dõi sát, lưu trong `important.json` trên máy bạn. Đây là danh sách cá nhân: thêm hay bỏ không làm thay đổi Jira và không cần bấm xác nhận.
+
+| Bạn gõ | Agent làm |
+|---|---|
+| "Đánh dấu ABC-12 là nhiệm vụ quan trọng, khách VIP" | Thêm ABC-12, kèm ghi chú |
+| "Thêm vào nhiệm vụ quan trọng mọi việc Highest của project VS1" | Thêm một lần các việc khớp |
+| "Thêm việc quan trọng: chuẩn bị demo cho khách thứ 6" | Thêm việc ngoài Jira (có nút Xong) |
+| "Bỏ ABC-12 khỏi nhiệm vụ quan trọng", "Bỏ #3", "Bỏ các việc đã xong" | Bỏ khỏi danh sách |
+| "Cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần" | Tạo quy tắc `w1`: cứ 10 phút lấy việc chưa Done của VS1 |
+| "Việc ưu tiên cao của VS Payment, 30 phút 1 lần" | Quy tắc theo value stream (các project của VS) + điều kiện JQL |
+| "Đổi w1 sang 1 giờ", "Tắt w1", "Xoá w1" | Sửa / tắt / xoá quy tắc |
+| "Nhiệm vụ quan trọng của tôi có gì đáng lo?" | Liệt kê, nêu việc có cảnh báo trước |
+
+**Mỗi lần quy tắc chạy:**
+- việc mới khớp được thêm vào;
+- việc đã có được cập nhật trạng thái, người làm, hạn;
+- việc không còn khớp (vd đã Done) được bỏ, trừ khi bạn đã thêm tay.
+
+Việc bạn đã bỏ sẽ không bị quy tắc thêm lại; muốn theo dõi lại thì thêm tay.
+
+**Trên tab:**
+- số liệu: đang mở, quá hạn, sắp đến hạn, chưa giao;
+- bảng việc kèm nguồn (thêm tay / quy tắc w1) và cờ cảnh báo, gồm cả "Vừa đổi: In Progress → Review";
+- bảng quy tắc với các nút Chạy ngay / Tắt / Xoá;
+- tab tự tải lại 30 giây một lần.
+
+Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
+
 ## Phạm vi giám sát
 
 Tab **Giám sát**, báo cáo sáng và câu hỏi "có việc gì đáng lo?" giám sát **tất cả** những gì bạn quản lý, là hợp của:
@@ -561,6 +591,7 @@ schtasks /create /tn "Bao cao Jira" /tr "C:\pm-agent\bao-cao.bat" /sc weekly /d 
 | `start-web.bat`, `bao-cao.bat` | Chạy web / báo cáo trên Windows |
 | `mattermost_client.py`, `notify.py`, `check_mattermost.py` | Kết nối Mattermost, soạn và gửi thông báo, kiểm tra cài đặt |
 | `notes.py` | Ghi chú / nhắc nhở cá nhân (`notes.json`) |
+| `important.py` | Nhiệm vụ quan trọng và quy tắc tự cập nhật (`important.json`) |
 | `roles.py` | Vai trò, phạm vi phụ trách, luật thao tác |
 | `directory.py`, `sync_directory.py` | Danh bạ, tự đồng bộ, khớp tên thông minh |
 | `confluence_client.py`, `sprint_calendar.py` | Đọc trang Confluence, phân tích bảng / ảnh lịch sprint (`sprint_calendar.json`) |

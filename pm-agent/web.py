@@ -262,6 +262,21 @@ class Handler(BaseHTTPRequestHandler):
                                    "open": len(notes.find("open"))})
             except ValueError as e:
                 return self._json({"error": str(e)}, 500)
+        if self.path == "/api/important":
+            import important
+            try:
+                d = important.data()
+            except ValueError as e:
+                return self._json({"error": str(e)}, 500)
+            items = [{"id": it["id"], "key": it.get("key"), "text": it.get("text"), "note": it.get("note"),
+                      "manual": bool(it.get("manual")), "sources": it.get("sources", []), "added": it.get("added"),
+                      "done": important.is_done(it), "flags": important.flags(it), **(it.get("snap") or {})}
+                     for it in d["items"]]
+            rules = [{"id": r["id"], "name": r.get("name"), "desc": important.describe(r), "enabled": r.get("enabled", True),
+                      "interval": r["interval"], "last_run": r.get("last_run"), "next": important.next_run(r),
+                      "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note")}
+                     for r in d["rules"]]
+            return self._json({"items": items, "rules": rules, "refreshed_at": d.get("refreshed_at")})
         if self.path.startswith("/api/report"):
             # Bảng giám sát chạy trực tiếp, không qua LLM -> nhanh và không tốn token
             from tools import monitor
@@ -342,6 +357,29 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"error": str(e)}, 502)
             return self._json({"error": "op không hợp lệ"}, 400)
+        if self.path == "/api/important":
+            import important
+            import tools
+            op, iid = data.get("op"), data.get("id")
+            try:
+                if op == "remove":
+                    return self._json({"removed": important.remove([int(iid)])})
+                if op == "done":
+                    important.set_done(int(iid), bool(data.get("done", True)))
+                    return self._json({"ok": True})
+                if op == "refresh":
+                    return self._json(tools.important_refresh(str(iid)) if iid else tools.important_refresh())
+                if op == "rule_toggle":
+                    return self._json(tools.important_watch(id=str(iid), enabled=bool(data.get("enabled"))))
+                if op == "rule_delete":
+                    return self._json(important.delete_rule(str(iid)))
+            except (ValueError, TypeError) as e:
+                return self._json({"error": str(e)}, 400)
+            except tools.ResolveError as e:
+                return self._json({"error": e.payload.get("error") or str(e.payload)}, 400)
+            except Exception as e:
+                return self._json({"error": str(e)}, 502)
+            return self._json({"error": "op không hợp lệ"}, 400)
         if self.path == "/api/notes/done":
             import notes
             try:
@@ -367,6 +405,7 @@ def main():
         print("⚠ Chưa đặt WEB_PASSWORD trong .env — ai truy cập được máy này cũng dùng được trợ lý.")
     directory.start_background_sync()
     __import__("notes").start_reminder_loop()
+    __import__("important").start_loop()       # quy tắc tự cập nhật nhiệm vụ quan trọng
     __import__("scheduler").start_loop()       # lập lịch nhiệm vụ + đồng bộ lịch sprint hằng ngày
     print(f"Trợ lý Jira + Gitea: http://{'localhost' if WEB_HOST == '0.0.0.0' else WEB_HOST}:{WEB_PORT}")
     ThreadingHTTPServer((WEB_HOST, WEB_PORT), Handler).serve_forever()

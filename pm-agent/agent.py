@@ -64,7 +64,12 @@ DIRECTORY_GUIDE = """- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_upda
   member_update / product_add / product_update. Sau khi lưu, vai trò và phạm vi được cập nhật ngay.
 - Ghi chú / nhắc nhở cá nhân ("nhắc tôi mai...", "note lại...", "thứ 2 nhớ..."): note_add, tự quy đổi ngày giờ.
   Khi người dùng hỏi hôm nay cần làm gì hoặc xin báo cáo: nêu NHẮC NHỞ ĐẾN HẠN trước, rồi tới việc trên Jira.
-  "Xong việc #3", "dời #2 sang thứ 6": note_update."""
+  "Xong việc #3", "dời #2 sang thứ 6": note_update.
+- NHIỆM VỤ QUAN TRỌNG (tab "Nhiệm vụ quan trọng", danh sách cá nhân, không sửa Jira): "đánh dấu ABC-12 quan trọng",
+  "thêm việc: chuẩn bị demo" -> important_add; "bỏ ABC-12 / #3 khỏi nhiệm vụ quan trọng" -> important_remove;
+  "cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần" -> important_watch(project, interval_minutes) (tự chạy định kỳ);
+  "đổi w1 sang 30 phút", "tắt / xoá w1" -> important_watch(id=...); "nhiệm vụ quan trọng của tôi" -> important_list.
+  Phân biệt với note_add (ghi chú / nhắc nhở theo giờ) và schedule_add (gửi tin theo mốc sprint)."""
 
 
 def system_prompt() -> str:
@@ -77,7 +82,8 @@ def system_prompt() -> str:
     import notes
     wd = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"][date.today().weekday()]
     base = SYSTEM_PROMPT.replace("{TODAY}", f"{wd}, {date.today().isoformat()}")   # tính lại mỗi cuộc trò chuyện
-    return (base + extra + "\n" + roles.prompt_block() + "\n" + notes.prompt_block()
+    import important
+    return (base + extra + "\n" + roles.prompt_block() + "\n" + notes.prompt_block() + "\n" + important.prompt_block()
             + ("\n" + d if d else ""))
 
 

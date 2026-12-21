@@ -5,6 +5,7 @@ import re
 from datetime import date, datetime, timezone
 
 import config
+import important
 import notes
 import notify
 import roles
@@ -1510,6 +1511,137 @@ def ui_settings(show_monitor: str) -> dict:
             "note": "Giao diện web cập nhật ngay, không cần tải lại trang"}
 
 
+# ======================= Nhiệm vụ quan trọng (important.json) =======================
+_KEY_RX = re.compile(r"^[A-Z][A-Z0-9_]+-\d+$")
+
+
+def _imp_item(it: dict) -> dict:
+    s = it.get("snap") or {}
+    out = {"id": it["id"], "nhiệm_vụ": important.fmt(it)}
+    if it.get("sources"):
+        out["từ_quy_tắc"] = it["sources"]
+    if it.get("manual"):
+        out["thêm_tay"] = True
+    if s.get("status_category") == "done" or it.get("done"):
+        out["đã_xong"] = True
+    return out
+
+
+def important_list(only_open: bool = False) -> dict:
+    d = important.data()
+    items = [it for it in d["items"] if not (only_open and important.is_done(it))]
+    return {"count": len(items), "items": [_imp_item(it) for it in items[:100]],
+            "rules": [{"id": r["id"], "name": r.get("name"), "mô_tả": important.describe(r), "bật": r.get("enabled", True),
+                       "lần_chạy_gần_nhất": r.get("last_run"), "số_việc": r.get("last_count"),
+                       **({"lỗi": r["last_error"]} if r.get("last_error") else {})} for r in d["rules"]],
+            "refreshed_at": d.get("refreshed_at"), "tab": "Nhiệm vụ quan trọng (giao diện web)"}
+
+
+def important_add(issues=None, text: str | None = None, jql: str | None = None, note: str | None = None,
+                  max_items: int = 30) -> dict:
+    keys = [str(k).strip().upper() for k in _as_list(issues) if str(k).strip()]
+    bad = [k for k in keys if not _KEY_RX.match(k)]
+    if bad:
+        raise ResolveError({"error": f"Mã issue không hợp lệ: {', '.join(bad)} (cần dạng ABC-123)"})
+    if not keys and not jql and not text:
+        raise ResolveError({"error": "Cần mã issue (issues), câu JQL (jql) hoặc nội dung việc (text)"})
+    found, missing = [], []
+    for k in keys:
+        try:
+            found.append(jira.get_issue(k))
+        except Exception as e:
+            missing.append(f"{k}: {e}")
+    if jql:
+        found += jira.search(jql, int(max_items or 30))
+    out = {"saved": "important.json"}
+    if found:
+        added, existed = important.add_issues(found, note)
+        out.update({"added": added, **({"already": existed} if existed else {})})
+    if text:
+        out["added_text"] = important.fmt(important.add_text(text, note))
+    if missing:
+        out["not_found"] = missing
+    return out
+
+
+def important_remove(ids=None, issues=None, done: bool = False) -> dict:
+    nums = [int(str(i).lstrip("#")) for i in _as_list(ids) if str(i).strip()]
+    keys = [str(k).strip().upper() for k in _as_list(issues) if str(k).strip()]
+    if not nums and not keys and not done:
+        raise ResolveError({"error": "Cần số # hoặc mã issue cần bỏ (hoặc done=true để bỏ mọi việc đã xong)"})
+    gone = important.remove(nums, keys, done_only=bool(done))
+    if not gone:
+        raise NoChange({"message": "Không có nhiệm vụ nào khớp để bỏ"})
+    return {"saved": "important.json", "removed": gone,
+            "note": "Các quy tắc tự cập nhật sẽ không thêm lại những việc này (thêm tay thì bỏ chặn)"}
+
+
+def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[str, str]:
+    """Ghép JQL của quy tắc + mô tả phạm vi. project có thể là mã / tên project hoặc tên value stream."""
+    parts, scope, order = [], [], ""
+    if jql:
+        m = re.search(r"\border\s+by\b", jql, re.I)
+        if m:
+            jql, order = jql[:m.start()].strip(), jql[m.start():].strip()
+    if product:
+        p = resolve_product(product, project)
+        parts.append(f"({product_jql(p)})")
+        scope.append(f"sản phẩm {p.get('name')}")
+    elif project:
+        try:
+            keys = [resolve_project(project)]
+        except ResolveError:
+            import value_streams as vsm
+            v = vsm.get(project) or vsm.get(re.sub(r"^\s*(value\s*stream|vs)\s+", "", project, flags=re.I))
+            if not v or not v.get("projects"):
+                raise
+            keys = v["projects"]
+            scope.append(f"VS {v['name']}")
+        parts.append(f'project = "{keys[0]}"' if len(keys) == 1 else
+                     "project in (" + ", ".join(f'"{k}"' for k in keys) + ")")
+        if not scope:
+            scope.append(f"project {keys[0]}")
+    if jql:
+        parts.append(f"({jql})")
+    if not parts:
+        raise ResolveError({"error": "Cần project, sản phẩm hoặc câu JQL để biết lấy việc nào"})
+    if only_open and not re.search(r"status(category)?\s*(!=|=|not\s+in|in)", jql or "", re.I):
+        parts.append("statusCategory != Done")
+    return " AND ".join(parts) + " " + (order or "ORDER BY priority DESC, duedate ASC"), ", ".join(scope)
+
+
+def important_watch(id: str | None = None, project: str | None = None, product: str | None = None,
+                    jql: str | None = None, interval_minutes=None, max_items=None, name: str | None = None,
+                    only_open: bool = True, enabled=None, delete: bool = False) -> dict:
+    if id and delete:
+        return {"saved": "important.json", **important.delete_rule(id)}
+    if id:
+        r = important.get_rule(id)
+        new_jql, scope = (_watch_jql(project, product, jql, only_open) if (project or product or jql) else (None, None))
+        if new_jql:   # thử JQL mới trước khi lưu
+            jira.search(new_jql, 1)
+        r = important.update_rule(r["id"], jql=new_jql, scope=scope or None, interval=interval_minutes, max=max_items,
+                                  name=name, enabled=enabled)
+        res = important.run_rule(r, jira) if r.get("enabled", True) and (new_jql or enabled) else {}
+        return {"saved": "important.json", "rule": important.describe(r), "enabled": r.get("enabled", True), **res}
+    full, scope = _watch_jql(project, product, jql, only_open)
+    try:
+        jira.search(full, 1)         # JQL sai thì báo ngay, không lưu quy tắc
+    except Exception as e:
+        raise ResolveError({"error": f"Jira không chạy được JQL '{full}': {e}"}) from None
+    r = important.add_rule(full, interval_minutes or 10, max_items or 50, name, scope or None)
+    res = important.run_rule(r, jira)
+    return {"saved": "important.json", "id": r["id"], "rule": important.describe(r), **res,
+            "note": "Tự chạy khi giao diện web đang mở; xem ở tab Nhiệm vụ quan trọng"}
+
+
+def important_refresh(id: str | None = None) -> dict:
+    if id:
+        return important.run_rule(important.get_rule(id), jira)
+    out = [important.run_rule(r, jira) for r in important.rules() if r.get("enabled", True)]
+    return {"rules": out, **important.refresh(jira)}
+
+
 # ======================= Bảng công cụ =======================
 # write=True: thao tác thay đổi dữ liệu Jira -> hỏi xác nhận trước khi chạy
 TOOLS = {
@@ -1611,6 +1743,51 @@ TOOLS = {
                    "action": ("string", "done / reopen / edit / delete", False),
                    "text": ("string", "Nội dung mới", False), "due": ("string", "Ngày mới YYYY-MM-DD", False),
                    "time": ("string", "Giờ mới HH:MM", False)},
+    },
+    "important_list": {
+        "fn": important_list, "write": False,
+        "desc": "Xem danh sách NHIỆM VỤ QUAN TRỌNG của người dùng (tab 'Nhiệm vụ quan trọng'): từng việc kèm trạng thái, "
+                "người làm, hạn, cảnh báo; và các quy tắc tự cập nhật (id w1, w2...).",
+        "params": {"only_open": ("boolean", "Chỉ việc chưa xong", False)},
+    },
+    "important_add": {
+        "fn": important_add, "write": False, "refresh_prompt": True,
+        "desc": "THÊM vào nhiệm vụ quan trọng (danh sách cá nhân, không sửa Jira): mã issue ('đánh dấu ABC-12 là quan trọng'), "
+                "một lần theo JQL ('thêm mọi việc Highest của project X'), hoặc việc ngoài Jira (text). "
+                "Muốn TỰ ĐỘNG cập nhật định kỳ thì dùng important_watch.",
+        "params": {"issues": ("array", "Mã issue, vd ['ABC-12']", False),
+                   "jql": ("string", "JQL để thêm một lần các việc khớp", False),
+                   "text": ("string", "Việc ngoài Jira", False), "note": ("string", "Lý do / ghi chú", False),
+                   "max_items": ("integer", "Số việc tối đa khi thêm theo JQL (mặc định 30)", False)},
+    },
+    "important_remove": {
+        "fn": important_remove, "write": False, "refresh_prompt": True,
+        "desc": "BỎ khỏi nhiệm vụ quan trọng theo số # hoặc mã issue; done=true bỏ mọi việc đã xong. Việc đã bỏ sẽ không "
+                "bị quy tắc tự cập nhật thêm lại.",
+        "params": {"ids": ("array", "Số nhiệm vụ, vd [2, 5]", False), "issues": ("array", "Mã issue", False),
+                   "done": ("boolean", "Bỏ mọi việc đã xong", False)},
+    },
+    "important_watch": {
+        "fn": important_watch, "write": False, "refresh_prompt": True,
+        "desc": "QUY TẮC TỰ CẬP NHẬT nhiệm vụ quan trọng: cứ interval_minutes phút lấy việc theo project / value stream / "
+                "sản phẩm / JQL, thêm việc mới, cập nhật trạng thái, bỏ việc không còn khớp. Vd 'cập nhật các nhiệm vụ thuộc "
+                "project VS1 10 phút 1 lần' -> project=VS1, interval_minutes=10; 'việc ưu tiên cao của VS1 mỗi 30 phút' -> "
+                "project=VS1, jql='priority in (Highest, High)', interval_minutes=30. Có id (vd w1): sửa chu kỳ / phạm vi, "
+                "bật/tắt (enabled), hoặc xoá (delete=true). Chỉ đọc Jira.",
+        "params": {"id": ("string", "Id quy tắc cần sửa / xoá (bỏ trống = tạo mới)", False),
+                   "project": ("string", "Mã / tên project hoặc tên value stream", False),
+                   "product": ("string", "Sản phẩm", False),
+                   "jql": ("string", "Điều kiện JQL thêm (ghép AND với project)", False),
+                   "interval_minutes": ("integer", "Chu kỳ, phút (mặc định 10; '1 giờ' = 60)", False),
+                   "max_items": ("integer", "Số việc tối đa (mặc định 50)", False),
+                   "only_open": ("boolean", "Chỉ việc chưa Done (mặc định true)", False),
+                   "name": ("string", "Tên quy tắc", False), "enabled": ("boolean", "Bật / tắt", False),
+                   "delete": ("boolean", "Xoá quy tắc", False)},
+    },
+    "important_refresh": {
+        "fn": important_refresh, "write": False,
+        "desc": "Cập nhật NGAY nhiệm vụ quan trọng từ Jira: một quy tắc (id) hoặc tất cả.",
+        "params": {"id": ("string", "Id quy tắc (bỏ trống = tất cả)", False)},
     },
     "resolve_member": {
         "fn": resolve_member_tool, "write": False,

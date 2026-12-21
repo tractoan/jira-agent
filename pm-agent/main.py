@@ -41,6 +41,9 @@ def main():
     if a.run_schedules:
         import scheduler
         res = scheduler.tick()
+        import important
+        from tools import jira
+        res += [r for r in important.tick(jira) if r.get("error") or r.get("added") or r.get("removed")]
         print(json.dumps(res, ensure_ascii=False, indent=2, default=str) if res else "Không có nhắc nhở nào tới giờ.")
         return
     if a.report:

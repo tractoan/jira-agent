@@ -1,0 +1,422 @@
+"""Nhiệm vụ quan trọng: danh sách việc người dùng muốn theo dõi sát, lưu local trong important.json.
+
+Hai nguồn:
+- Thêm tay qua chat ("đánh dấu ABC-12 là quan trọng", "thêm việc: chuẩn bị demo khách hàng").
+- Quy tắc tự cập nhật ("cập nhật các nhiệm vụ thuộc project VS1 10 phút 1 lần"): cứ mỗi `interval` phút chạy JQL của
+  quy tắc, thêm việc mới khớp, cập nhật trạng thái việc cũ, bỏ việc không còn khớp (vd đã Done).
+
+important.json:
+  {"items": [{"id", "key" | "text", "manual" (thêm tay), "sources" (id quy tắc), "note", "added", "snap", "done"}],
+   "rules": [{"id": "w1", "name", "jql", "interval", "max", "enabled", "created", "last_run", "last_error", "last_count"}],
+   "excluded": ["ABC-3"],   # người dùng đã bỏ khỏi danh sách -> không quy tắc nào thêm lại (thêm tay thì bỏ chặn)
+   "refreshed_at": "..."}
+Đây là dữ liệu cá nhân (như notes.json): thêm / bỏ không cần khung xác nhận; quy tắc chỉ ĐỌC Jira.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+PATH = Path(__file__).with_name("important.json")
+_lock = threading.RLock()
+SNAP_FIELDS = ("summary", "type", "status", "status_category", "assignee", "priority", "duedate", "updated", "sprint")
+MAX_INTERVAL = 7 * 24 * 60
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _load() -> dict:
+    if not PATH.exists():
+        return {"items": [], "rules": [], "excluded": []}
+    try:
+        d = json.loads(PATH.read_text("utf-8-sig"))
+    except ValueError as e:
+        raise ValueError(f"important.json đang lỗi cú pháp ({e}); sửa tay trước") from None
+    d.setdefault("items", [])
+    d.setdefault("rules", [])
+    d.setdefault("excluded", [])
+    return d
+
+
+def _save(d: dict):
+    tmp = PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(PATH)
+
+
+def _next_id(xs: list[dict]) -> int:
+    return max([x["id"] for x in xs] or [0]) + 1
+
+
+def _snap(issue: dict, old: dict | None = None) -> dict:
+    s = {k: issue.get(k) for k in SNAP_FIELDS if issue.get(k) not in (None, "", [])}
+    if old and old.get("status") and s.get("status") and old["status"] != s["status"]:
+        s["prev_status"], s["changed_at"] = old["status"], _now()
+    elif old:
+        for k in ("prev_status", "changed_at"):
+            if old.get(k):
+                s[k] = old[k]
+    return s
+
+
+def data() -> dict:
+    with _lock:
+        return _load()
+
+
+# ---------------- nhiệm vụ ----------------
+def add_issues(issues: list[dict], note: str | None = None) -> tuple[list[str], list[str]]:
+    """issues: kết quả jira.search / get_issue. Trả (mới thêm, đã có sẵn)."""
+    added, existed = [], []
+    with _lock:
+        d = _load()
+        for iss in issues:
+            key = iss["key"].upper()
+            if key in d["excluded"]:
+                d["excluded"].remove(key)
+            it = next((x for x in d["items"] if x.get("key") == key), None)
+            if it:
+                it["manual"] = True
+                it["snap"] = _snap(iss, it.get("snap"))
+                if note:
+                    it["note"] = note
+                existed.append(key)
+                continue
+            d["items"].append({"id": _next_id(d["items"]), "key": key, "manual": True, "sources": [],
+                               **({"note": note} if note else {}), "added": _now(), "snap": _snap(iss)})
+            added.append(key)
+        _save(d)
+    return added, existed
+
+
+def add_text(text: str, note: str | None = None) -> dict:
+    if not (text or "").strip():
+        raise ValueError("Nội dung nhiệm vụ trống")
+    with _lock:
+        d = _load()
+        it = {"id": _next_id(d["items"]), "text": text.strip(), "manual": True, "sources": [],
+              **({"note": note} if note else {}), "added": _now(), "done": False}
+        d["items"].append(it)
+        _save(d)
+    return it
+
+
+def remove(ids=None, keys=None, done_only: bool = False) -> list[str]:
+    """Bỏ nhiệm vụ theo số # hoặc mã issue. Việc do quy tắc thêm sẽ không bị quy tắc thêm lại."""
+    ids = {int(i) for i in ids or []}
+    keys = {k.upper() for k in keys or []}
+    gone = []
+    with _lock:
+        d = _load()
+        keep = []
+        for it in d["items"]:
+            hit = it["id"] in ids or (it.get("key") or "") in keys
+            if done_only:
+                hit = it.get("done") or (it.get("snap") or {}).get("status_category") == "done"
+            if not hit:
+                keep.append(it)
+                continue
+            gone.append(it.get("key") or f"#{it['id']} {it.get('text', '')}")
+            if it.get("sources") and it.get("key") and it["key"] not in d["excluded"]:
+                d["excluded"].append(it["key"])
+        d["items"] = keep
+        _save(d)
+    return gone
+
+
+def set_done(item_id: int, done: bool = True) -> dict:
+    with _lock:
+        d = _load()
+        it = next((x for x in d["items"] if x["id"] == int(item_id)), None)
+        if not it:
+            raise ValueError(f"Không có nhiệm vụ #{item_id}")
+        if it.get("key"):
+            raise ValueError(f"#{item_id} là issue Jira ({it['key']}): trạng thái lấy theo Jira")
+        it["done"] = bool(done)
+        _save(d)
+        return it
+
+
+def update_note(item_id: int, note: str | None) -> dict:
+    with _lock:
+        d = _load()
+        it = next((x for x in d["items"] if x["id"] == int(item_id)), None)
+        if not it:
+            raise ValueError(f"Không có nhiệm vụ #{item_id}")
+        if note:
+            it["note"] = note
+        else:
+            it.pop("note", None)
+        _save(d)
+        return it
+
+
+def jira_keys() -> list[str]:
+    return [x["key"] for x in data()["items"] if x.get("key")]
+
+
+def apply_snapshots(found: list[dict], missing: list[str] | None = None):
+    """Cập nhật thông tin Jira của các nhiệm vụ (sau khi làm mới)."""
+    by = {i["key"].upper(): i for i in found}
+    with _lock:
+        d = _load()
+        for it in d["items"]:
+            k = it.get("key")
+            if k in by:
+                it["snap"] = _snap(by[k], it.get("snap"))
+                it.pop("missing", None)
+            elif k and missing and k in missing:
+                it["missing"] = True
+        d["refreshed_at"] = _now()
+        _save(d)
+
+
+# ---------------- quy tắc tự cập nhật ----------------
+def _check_interval(v) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"Chu kỳ '{v}' không hợp lệ, cần số phút") from None
+    if not 1 <= n <= MAX_INTERVAL:
+        raise ValueError(f"Chu kỳ phải từ 1 đến {MAX_INTERVAL} phút")
+    return n
+
+
+def rules() -> list[dict]:
+    return data()["rules"]
+
+
+def get_rule(rid: str) -> dict:
+    r = next((x for x in rules() if x["id"] == str(rid).strip().lower()), None)
+    if not r:
+        raise ValueError(f"Không có quy tắc '{rid}'. Các quy tắc: {', '.join(x['id'] for x in rules()) or '(chưa có)'}")
+    return r
+
+
+def add_rule(jql: str, interval: int, max_items: int = 50, name: str | None = None, scope: str | None = None) -> dict:
+    with _lock:
+        d = _load()
+        n = max([int(re.sub(r"\D", "", x["id"]) or 0) for x in d["rules"]] or [0]) + 1
+        r = {"id": f"w{n}", "name": name or scope or jql, "jql": jql, "interval": _check_interval(interval),
+             "max": int(max_items or 50), "enabled": True, "created": _now(),
+             **({"scope": scope} if scope else {})}
+        d["rules"].append(r)
+        _save(d)
+    return r
+
+
+def update_rule(rid: str, **changes) -> dict:
+    with _lock:
+        d = _load()
+        r = next((x for x in d["rules"] if x["id"] == str(rid).strip().lower()), None)
+        if not r:
+            raise ValueError(f"Không có quy tắc '{rid}'")
+        for k, v in changes.items():
+            if v is None:
+                continue
+            if k == "interval":
+                v = _check_interval(v)
+            if k == "max":
+                v = int(v)
+            r[k] = v
+        _save(d)
+        return r
+
+
+def delete_rule(rid: str) -> dict:
+    """Xoá quy tắc; việc chỉ do quy tắc này thêm (không thêm tay) cũng bị bỏ khỏi danh sách."""
+    rid = str(rid).strip().lower()
+    with _lock:
+        d = _load()
+        r = next((x for x in d["rules"] if x["id"] == rid), None)
+        if not r:
+            raise ValueError(f"Không có quy tắc '{rid}'")
+        d["rules"] = [x for x in d["rules"] if x["id"] != rid]
+        keep, dropped = [], 0
+        for it in d["items"]:
+            if rid in it.get("sources", []):
+                it["sources"] = [s for s in it["sources"] if s != rid]
+                if not it["sources"] and not it.get("manual"):
+                    dropped += 1
+                    continue
+            keep.append(it)
+        d["items"] = keep
+        _save(d)
+    return {"deleted": rid, "removed_items": dropped}
+
+
+def next_run(r: dict) -> str | None:
+    if not r.get("enabled", True):
+        return None
+    if not r.get("last_run"):
+        return _now()
+    return (datetime.fromisoformat(r["last_run"]) + timedelta(minutes=r["interval"])).isoformat(timespec="seconds")
+
+
+def due_rules(now: datetime | None = None) -> list[dict]:
+    now = now or datetime.now()
+    return [r for r in rules() if r.get("enabled", True)
+            and (not r.get("last_run") or datetime.fromisoformat(r["last_run"]) + timedelta(minutes=r["interval"]) <= now)]
+
+
+def apply_rule_result(rid: str, issues: list[dict] | None, error: str | None = None, total: int | None = None) -> dict:
+    """Ghi kết quả một lần chạy quy tắc: thêm việc mới khớp, cập nhật việc cũ, bỏ việc không còn khớp."""
+    with _lock:
+        d = _load()
+        r = next((x for x in d["rules"] if x["id"] == rid), None)
+        if not r:
+            return {"error": f"quy tắc {rid} đã bị xoá"}
+        r["last_run"] = _now()
+        if error:
+            r["last_error"] = error
+            _save(d)
+            return {"rule": rid, "error": error}
+        r.pop("last_error", None)
+        ex = set(d["excluded"])
+        found = {i["key"].upper(): i for i in issues or [] if i["key"].upper() not in ex}
+        added, removed = [], []
+        keep = []
+        for it in d["items"]:
+            k = it.get("key")
+            if k in found:
+                it["snap"] = _snap(found.pop(k), it.get("snap"))
+                it.pop("missing", None)
+                if rid not in it.setdefault("sources", []):
+                    it["sources"].append(rid)
+            elif rid in it.get("sources", []):
+                it["sources"] = [s for s in it["sources"] if s != rid]
+                if not it["sources"] and not it.get("manual"):
+                    removed.append(k)
+                    continue
+            keep.append(it)
+        d["items"] = keep
+        for k, iss in found.items():
+            d["items"].append({"id": _next_id(d["items"]), "key": k, "manual": False, "sources": [rid],
+                               "added": _now(), "snap": _snap(iss)})
+            added.append(k)
+        r["last_count"] = sum(1 for it in d["items"] if rid in it.get("sources", []))
+        if total is not None and total > r["max"]:
+            r["last_note"] = f"JQL khớp {total} việc, chỉ lấy {r['max']}"
+        else:
+            r.pop("last_note", None)
+        _save(d)
+    return {"rule": rid, "count": r["last_count"], "added": added, "removed": removed}
+
+
+# ---------------- hiển thị ----------------
+def describe(r: dict) -> str:
+    every = f"{r['interval']} phút" if r["interval"] < 60 or r["interval"] % 60 else f"{r['interval'] // 60} giờ"
+    return f"Mỗi {every}: {r['jql']} (tối đa {r['max']} việc)"
+
+
+def is_done(it: dict) -> bool:
+    return bool(it.get("done")) or (it.get("snap") or {}).get("status_category") == "done"
+
+
+def flags(it: dict) -> list[str]:
+    s, out = it.get("snap") or {}, []
+    if it.get("missing"):
+        out.append("KHÔNG TÌM THẤY trên Jira")
+    if s.get("duedate") and not is_done(it) and s["duedate"] < date.today().isoformat():
+        out.append("QUÁ HẠN")
+    elif s.get("duedate") and not is_done(it) and s["duedate"] <= (date.today() + timedelta(days=2)).isoformat():
+        out.append("Sắp đến hạn")
+    if it.get("key") and not s.get("assignee") and not is_done(it):
+        out.append("CHƯA GIAO người làm")
+    if s.get("prev_status") and s.get("changed_at", "") >= (datetime.now() - timedelta(days=1)).isoformat():
+        out.append(f"Vừa đổi: {s['prev_status']} → {s.get('status')}")
+    return out
+
+
+def fmt(it: dict) -> str:
+    if it.get("key"):
+        s = it.get("snap") or {}
+        bits = [s.get("status"), s.get("assignee") and f"@{s['assignee']}", s.get("duedate") and f"hạn {s['duedate']}"]
+        line = f"#{it['id']} {it['key']} {s.get('summary') or ''} [{', '.join(b for b in bits if b)}]"
+    else:
+        line = f"#{it['id']} {it['text']}" + (" ✓" if it.get("done") else "")
+    fl = flags(it)
+    return line + (f" ⚠ {'; '.join(fl)}" if fl else "") + (f" — {it['note']}" if it.get("note") else "")
+
+
+def prompt_block() -> str:
+    try:
+        d = data()
+    except ValueError as e:
+        return f"NHIỆM VỤ QUAN TRỌNG: {e}"
+    if not d["items"] and not d["rules"]:
+        return ""
+    opened = [it for it in d["items"] if not is_done(it)]
+    line = f"NHIỆM VỤ QUAN TRỌNG của người dùng: {len(opened)} việc đang mở"
+    hot = [fmt(it) for it in opened if flags(it)][:5]
+    if hot:
+        line += "; cần chú ý: " + "; ".join(hot)
+    if d["rules"]:
+        line += ". Quy tắc tự cập nhật: " + "; ".join(f"{r['id']} {describe(r)}" + ("" if r.get("enabled", True) else " (tắt)")
+                                                     for r in d["rules"])
+    return line + " (important_list để xem đủ)."
+
+
+# ---------------- chạy quy tắc ----------------
+def run_rule(r: dict, jira) -> dict:
+    try:
+        issues = jira.search(r["jql"], r.get("max", 50))
+        total = getattr(jira, "last_total", None)
+    except Exception as e:
+        return apply_rule_result(r["id"], None, error=str(e))
+    return apply_rule_result(r["id"], issues, total=total)
+
+
+def refresh(jira) -> dict:
+    """Làm mới thông tin Jira của mọi nhiệm vụ đang có (một truy vấn JQL, lỗi thì lấy từng issue)."""
+    keys = jira_keys()
+    if not keys:
+        apply_snapshots([], [])
+        return {"refreshed": 0}
+    found, missing = [], []
+    for i in range(0, len(keys), 100):
+        chunk = keys[i:i + 100]
+        try:
+            found += jira.search(f"key in ({', '.join(chunk)})", len(chunk))
+        except Exception:
+            for k in chunk:   # một mã đã bị xoá / đổi project làm hỏng cả câu JQL -> lấy từng cái
+                try:
+                    found.append(jira.get_issue(k))
+                except Exception:
+                    missing.append(k)
+    apply_snapshots(found, missing)
+    return {"refreshed": len(found), **({"missing": missing} if missing else {})}
+
+
+def tick(jira, now: datetime | None = None) -> list[dict]:
+    """Chạy các quy tắc tới hạn; định kỳ làm mới cả các việc thêm tay (IMPORTANT_REFRESH_MINUTES)."""
+    out = [run_rule(r, jira) for r in due_rules(now)]
+    import config
+    every = int(config._get("IMPORTANT_REFRESH_MINUTES", "15") or 0)
+    d = data()
+    manual = [it for it in d["items"] if it.get("key") and not it.get("sources")]
+    last = d.get("refreshed_at")
+    if every > 0 and manual and (not last or datetime.fromisoformat(last) + timedelta(minutes=every) <= (now or datetime.now())):
+        out.append({"rule": "refresh", **refresh(jira)})
+    return out
+
+
+def start_loop():
+    """web.py: mỗi 30 giây kiểm tra quy tắc nào tới hạn."""
+    def loop():
+        import time as _t
+        from tools import jira
+        while True:
+            try:
+                for res in tick(jira):
+                    if res.get("error") or res.get("added") or res.get("removed"):
+                        print(f"[nhiệm vụ quan trọng] {res}")
+            except Exception as e:
+                print(f"[nhiệm vụ quan trọng] lỗi: {e}")
+            _t.sleep(30)
+    threading.Thread(target=loop, daemon=True, name="important").start()

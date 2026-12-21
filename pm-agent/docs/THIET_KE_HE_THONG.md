@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.15 | Tab **Nhiệm vụ quan trọng**: danh sách cá nhân (`important.json`), thêm / bỏ qua chat (`important_add`, `important_remove`, `important_list`); quy tắc tự cập nhật theo chu kỳ phút (`important_watch`: project / value stream / sản phẩm / JQL, vd "project VS1 10 phút 1 lần"), chạy nền trong `web.py` và `--run-schedules`; `important_refresh`; cờ quá hạn / sắp đến hạn / chưa giao / vừa đổi trạng thái; `IMPORTANT_REFRESH_MINUTES`; 54 công cụ |
 | 1.14 | Trường **Program Increment**: tự dò hoặc `JIRA_PI_FIELD`; tham số `program_increment` cho `jira_create_issue` / `jira_update`, nhập tương đối theo lịch sprint (PI hiện tại / tới / trước / sprint 2.3); project bắt buộc PI mà chưa nhập thì liệt kê lựa chọn trước khi xác nhận; Jira từ chối vì thiếu PI thì trả danh sách để chọn lại; `jira_program_increments`; PI và Sprint xử lý độc lập, project không dùng trường nào thì bỏ qua trường đó (ghi rõ trên khung xác nhận) chứ không chặn việc tạo issue; 49 công cụ |
 | 1.13 | Tab Giám sát ẩn mặc định với Scrum Master; `UI_SHOW_MONITOR` (trống = theo vai trò, true/false) và công cụ `ui_settings` để bật/tắt qua chat, áp dụng ngay không tải lại trang; 48 công cụ |
 | 1.12 | Vai trò **Scrum Master** (`sm`); lịch sprint PI/Iteration đọc từ Confluence hằng ngày (bảng HTML, hoặc ảnh qua LLM đọc ảnh), nhập tay qua chat; value stream và PM của VS qua chat; ghép sprint Jira theo VS + mã sprint; bộ lập lịch nhiệm vụ theo mốc sprint (ngày làm việc, gửi bù, chống gửi trùng); lệnh `/confluence` xử lý tại máy, mật khẩu không qua LLM; tab Scrum; `--run-schedules`, `--sync-calendar`; 47 công cụ |
@@ -166,7 +167,8 @@ Các client (`jira_client.py`, `gitea_client.py`, lớp `LLM`) là thư viện c
 | `sprint_calendar.py` | Phân tích bảng lịch sprint (HTML có rowspan; ảnh qua LLM), kiểm tra, lưu `sprint_calendar.json`, tra sprint hiện tại / theo mã, cộng ngày làm việc |
 | `value_streams.py` | Value stream: tra mờ, chuỗi nhận diện, `SprintIndex` ghép sprint Jira theo VS + mã |
 | `scheduler.py` | Lịch nhiệm vụ: quy tắc (`schedules.json`), tính lần chạy, soạn tin, gửi, dấu đã gửi (`schedule_state.json`), khoá, vòng chạy mỗi phút |
-| `tools.py` | 49 công cụ cho LLM (46 nếu tắt Mattermost); logic giám sát; quy đổi tên trước khi xác nhận |
+| `important.py` | Nhiệm vụ quan trọng: danh sách (`important.json`), quy tắc tự cập nhật, chạy quy tắc tới hạn, làm mới từ Jira, cờ cảnh báo; vòng chạy nền mỗi 30 giây |
+| `tools.py` | 54 công cụ cho LLM (51 nếu tắt Mattermost); logic giám sát; quy đổi tên trước khi xác nhận |
 | `agent.py` | System prompt; vòng lặp tool-calling; xác nhận thao tác ghi |
 | `web.py` + `static/index.html` | Giao diện web (thư viện chuẩn của Python, không framework) |
 | `main.py` | CLI: tương tác, `/confluence`, `--report`, `--yes`, `--run-schedules`, `--sync-calendar` |
@@ -189,7 +191,7 @@ sequenceDiagram
 
     U->>W: "Giao cho chị Lan sửa form đăng ký, hạn thứ 6"
     W->>A: ask(text)
-    A->>L: messages + tool schema (49, hoặc 46 nếu tắt Mattermost)
+    A->>L: messages + tool schema (54, hoặc 51 nếu tắt Mattermost)
     L-->>A: tool_call jira_create_issue(assignee="chị Lan", project="bán hàng", ...)
     A->>T: prepare: quy đổi tên + kiểm tra vai trò
     T-->>A: assignee=lanbt (Bùi Thị Lan), project=ABC, cảnh báo nếu có
@@ -227,6 +229,7 @@ sequenceDiagram
 | Program Increment | `jira_program_increments` | Đọc |
 | Danh bạ local | `team_update`, `project_manage`, `member_update`, `product_add`, `product_update` | **Ghi `directory.json`**: qua `prepare` và cần xác nhận |
 | Ghi chú | `note_add`, `note_list`, `note_update` | Ghi `notes.json` (cá nhân, không cần xác nhận) |
+| Nhiệm vụ quan trọng | `important_list`, `important_add`, `important_remove`, `important_watch`, `important_refresh` | Ghi `important.json` (cá nhân, không cần xác nhận); chỉ đọc Jira |
 | Giao diện | `ui_settings` (ẩn / hiện tab Giám sát) | Ghi `UI_SHOW_MONITOR` vào `.env` (cá nhân, không cần xác nhận) |
 | Scrum Master | `sprint_calendar`, `sprint_calendar_sync`, `vs_list`, `schedule_list`, `schedule_preview` | Đọc (đồng bộ lịch ghi `sprint_calendar.json`, giữ lịch cũ nếu lỗi) |
 | Scrum Master | `sprint_calendar_set`, `confluence_settings`, `vs_update`, `schedule_add`, `schedule_update`, `schedule_send_now` | **Ghi** (lịch, `.env`, `directory.json`, `schedules.json`, gửi tin): qua `prepare` và cần xác nhận |
@@ -272,11 +275,13 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 | `GET /api/report` | Bảng giám sát, chạy trực tiếp không qua LLM |
 | `GET /api/issue/transitions?key=` | Trạng thái hiện tại, các bước chuyển theo workflow (kèm nhóm trạng thái), ngày hạn, trường ngày đang dùng |
 | `POST /api/issue/action` | Thao tác trên issue: `action` = `transition` / `dates` / `assign` / `comment`, `args`, `execute`. `execute=false` trả nội dung xem trước; `true` thì ghi. Lỗi: 400 (không quy đổi được tên, ngày sai), 403 (vi phạm luật vai trò), 502 (Jira lỗi) |
+| `GET /api/important` | Nhiệm vụ quan trọng (kèm thông tin Jira lần cập nhật gần nhất, cờ) và quy tắc tự cập nhật (lần chạy gần nhất / tới) |
+| `POST /api/important` | `op` = `remove` / `done` (việc ngoài Jira) / `refresh` (`id` quy tắc hoặc tất cả) / `rule_toggle` / `rule_delete` |
 | `POST /api/sync` | Đồng bộ danh bạ ngay |
 | `POST /api/reset` | Xoá ngữ cảnh hội thoại |
 
 - Mỗi trình duyệt có một phiên riêng với agent và lịch sử riêng; phiên hết hạn sau 12 giờ.
-- Hai tab: **Trò chuyện** (gợi ý nhanh theo vai trò) và **Giám sát** (số liệu tổng hợp, cờ cảnh báo, nút "Hỏi trợ lý" trên từng dòng).
+- Bốn tab: **Trò chuyện** (gợi ý nhanh theo vai trò), **Nhiệm vụ quan trọng** (danh sách cá nhân + quy tắc tự cập nhật, mục 6.8), **Giám sát** (số liệu tổng hợp, cờ cảnh báo, nút "Hỏi trợ lý" trên từng dòng) và **Scrum**.
 - Giao diện co giãn theo màn hình điện thoại và hỗ trợ chế độ tối.
 - Mặc định `WEB_HOST=127.0.0.1`, chỉ máy local truy cập được.
 
@@ -506,6 +511,21 @@ Danh sách project, nhóm, thành viên (≤ 80 người), sản phẩm (≤ 80)
 | Hiển thị | Dải "Nhắc nhở hôm nay" trên web (đến hạn + quá hạn, nút Xong); system prompt chứa tối đa 10 nhắc nhở đến hạn; báo cáo sáng liệt kê nhắc nhở |
 | Nhắc đúng giờ | `web.py` chạy luồng nền mỗi 60 giây: ghi chú có giờ, đã tới giờ, chưa nhắc → nhắn riêng Mattermost cho người dùng, đánh dấu `notified`. Chỉ chạy khi bật Mattermost |
 | Xác nhận | Không cần (dữ liệu cá nhân, sửa hoặc xoá lại dễ) |
+
+### 6.8 Nhiệm vụ quan trọng
+
+| Hạng mục | Thiết kế |
+|---|---|
+| Lưu trữ | `important.json` cạnh mã (cá nhân, trong `.gitignore`); ghi kiểu nguyên tử; khoá trong tiến trình |
+| Nhiệm vụ | `id`, `key` (issue Jira) hoặc `text` (việc ngoài Jira), `manual` (thêm tay), `sources` (id quy tắc đã đưa vào), `note`, `snap` (summary, status, người làm, ưu tiên, hạn, sprint; `prev_status` + `changed_at` khi trạng thái đổi), `missing` |
+| Thêm tay | `important_add`: mã issue (kiểm tra tồn tại trên Jira), một lần theo JQL, hoặc text |
+| Bỏ | `important_remove` theo # / mã issue / mọi việc đã xong. Mã bị bỏ vào danh sách `excluded`: **không quy tắc nào thêm lại**; thêm tay thì bỏ chặn |
+| Quy tắc | `important_watch`: `project` (mã / tên; không khớp project thì thử tên value stream → các project của VS), `product`, `jql` (ghép AND), `only_open` (mặc định thêm `statusCategory != Done`), `interval_minutes` (1 phút – 7 ngày, mặc định 10), `max_items` (mặc định 50). JQL được chạy thử trước khi lưu; sai thì báo lỗi, không lưu. Có `id` → sửa / bật / tắt / xoá |
+| Mỗi lần chạy | Chạy JQL; việc khớp: thêm mới (nguồn = quy tắc) hoặc cập nhật `snap`; việc của quy tắc không còn khớp (vd đã Done): bỏ nguồn, nếu không còn nguồn nào và không thêm tay thì bỏ khỏi danh sách. Lỗi Jira ghi vào `last_error`, giữ danh sách cũ |
+| Ai chạy | `web.py`: luồng nền mỗi 30 giây chạy quy tắc tới hạn; việc thêm tay làm mới mỗi `IMPORTANT_REFRESH_MINUTES` (mặc định 15, 0 = tắt). Khi web tắt: `--run-schedules` (`chay-lich.bat`) cũng chạy quy tắc tới hạn, theo nhịp của Task Scheduler |
+| Cờ | QUÁ HẠN, Sắp đến hạn (≤ 2 ngày), CHƯA GIAO người làm, Vừa đổi trạng thái (trong 24 giờ), KHÔNG TÌM THẤY trên Jira |
+| Hiển thị | Tab **Nhiệm vụ quan trọng** (số liệu, bảng, nguồn, nút Bỏ / Xong; bảng quy tắc với Chạy ngay / Tắt / Xoá), tự tải lại 30 giây một lần khi đang mở; system prompt có số việc đang mở, tối đa 5 việc có cờ và danh sách quy tắc |
+| Xác nhận | Không cần (dữ liệu cá nhân; quy tắc chỉ đọc Jira) |
 
 ## 7. Mattermost (tuỳ chọn)
 
@@ -928,7 +948,8 @@ Server không có Internet: chạy `tai-thu-vien-py39.bat` trên máy có Intern
 ```
 pm-agent/
 ├── agent.py               vòng lặp agent, system prompt
-├── tools.py               49 công cụ, giám sát, prepare
+├── important.py           nhiệm vụ quan trọng + quy tắc tự cập nhật
+├── tools.py               54 công cụ, giám sát, prepare
 ├── confluence_client.py   Confluence REST
 ├── sprint_calendar.py     lịch sprint (sprint_calendar.json)
 ├── value_streams.py       VS, ghép sprint Jira
