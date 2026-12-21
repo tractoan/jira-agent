@@ -1,0 +1,21 @@
+{
+  "projects": [
+    {"key": "ABC", "name": "Hệ thống bán hàng", "aliases": ["bán hàng", "web shop", "sales"]},
+    {"key": "HR", "name": "Phần mềm nhân sự", "aliases": ["nhân sự", "chấm công"]},
+    {"key": "MOB", "name": "Ứng dụng di động khách hàng", "aliases": ["app", "mobile"]}
+  ],
+  "teams": [
+    {"name": "Backend", "aliases": ["BE", "server"], "members": ["namnv", "lanbt", "tuanlm"], "projects": ["ABC", "HR"]},
+    {"name": "Frontend", "aliases": ["FE", "web"], "members": ["hoapt", "namtq"], "projects": ["ABC"]},
+    {"name": "Mobile", "aliases": ["app team"], "members": ["dungvh"], "projects": ["MOB"]}
+  ],
+  "members": [
+    {"username": "namnv", "display_name": "Nguyễn Văn Nam", "email": "namnv@congty.vn", "gitea": "namnv", "aliases": ["Nam BE", "Nam béo"], "active": true},
+    {"username": "namtq", "display_name": "Trần Quốc Nam", "email": "namtq@congty.vn", "gitea": "namtq", "aliases": ["Nam FE"], "active": true},
+    {"username": "lanbt", "display_name": "Bùi Thị Lan", "email": "lanbt@congty.vn", "gitea": "lanbt", "aliases": [], "active": true},
+    {"username": "tuanlm", "display_name": "Lê Minh Tuấn", "email": "tuanlm@congty.vn", "gitea": "tuan.le", "aliases": ["Tuấn trưởng nhóm"], "active": true},
+    {"username": "hoapt", "display_name": "Phạm Thị Hoa", "email": "hoapt@congty.vn", "gitea": "hoapt", "aliases": [], "active": true},
+    {"username": "dungvh", "display_name": "Võ Hoàng Dũng", "email": "dungvh@congty.vn", "gitea": "dungvh", "aliases": ["Dũng mobile"], "active": true},
+    {"username": "anlt", "display_name": "Lý Thành An", "email": "anlt@congty.vn", "gitea": "anlt", "aliases": [], "active": true}
+  ]
+}

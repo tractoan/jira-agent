@@ -1,0 +1,234 @@
+{
+  "_ghi_chu": "Chép thành directory.json. Chỉ ghi phần BỔ SUNG; họ tên, email, project, component (sản phẩm), repo tự lấy từ Jira và Gitea.",
+  "projects": [
+    {
+      "key": "ABC",
+      "aliases": [
+        "bán hàng",
+        "web shop",
+        "sales"
+      ],
+      "manager": "hoapm"
+    },
+    {
+      "key": "HR",
+      "aliases": [
+        "nhân sự",
+        "chấm công"
+      ]
+    },
+    {
+      "key": "MOB",
+      "aliases": [
+        "app",
+        "mobile"
+      ]
+    }
+  ],
+  "products": [
+    {
+      "project": "ABC",
+      "component": "Payment",
+      "aliases": [
+        "thanh toán",
+        "cổng thanh toán"
+      ],
+      "team": "Backend",
+      "channel": "thanh-toan",
+      "code": "PAY"
+    },
+    {
+      "project": "ABC",
+      "component": "Cart",
+      "aliases": [
+        "giỏ hàng"
+      ],
+      "code": "CRT"
+    },
+    {
+      "project": "MOB",
+      "component": "Customer App",
+      "aliases": [
+        "app khách hàng"
+      ],
+      "repos": [
+        "team/customer-app-android",
+        "team/customer-app-ios"
+      ]
+    },
+    {
+      "project": "HR",
+      "name": "Chấm công",
+      "aliases": [
+        "timesheet"
+      ],
+      "repo_patterns": [
+        "timesheet"
+      ]
+    },
+    {
+      "id": "ABC/Ví điện tử",
+      "project": "ABC",
+      "name": "Ví điện tử",
+      "code": "WAL",
+      "label": "sp-wal",
+      "aliases": [
+        "ví",
+        "e-wallet"
+      ],
+      "repo_patterns": [
+        "wallet"
+      ]
+    }
+  ],
+  "teams": [
+    {
+      "name": "Backend",
+      "aliases": [
+        "BE",
+        "server"
+      ],
+      "members": [
+        "namnv",
+        "lanbt",
+        "tuanlm"
+      ],
+      "projects": [
+        "ABC",
+        "HR"
+      ],
+      "lead": "namnv",
+      "channel": "backend"
+    },
+    {
+      "name": "Frontend",
+      "aliases": [
+        "FE",
+        "web"
+      ],
+      "members": [
+        "hoapt",
+        "namtq"
+      ],
+      "projects": [
+        "ABC"
+      ],
+      "lead": "hoapt",
+      "channel": "frontend"
+    },
+    {
+      "name": "Mobile",
+      "aliases": [
+        "app team"
+      ]
+    }
+  ],
+  "members": [
+    {
+      "username": "namnv",
+      "aliases": [
+        "Nam BE",
+        "Nam béo"
+      ],
+      "mattermost": "nam.nv"
+    },
+    {
+      "username": "namtq",
+      "aliases": [
+        "Nam FE"
+      ]
+    },
+    {
+      "username": "tuanlm",
+      "aliases": [
+        "Tuấn trưởng nhóm"
+      ],
+      "gitea": "tuan.le",
+      "role": "lead"
+    },
+    {
+      "username": "dungvh",
+      "aliases": [
+        "Dũng mobile"
+      ]
+    }
+  ],
+  "repos": [
+    {
+      "full_name": "team/abc-backend",
+      "aliases": [
+        "api bán hàng",
+        "backend bán hàng"
+      ],
+      "projects": [
+        "ABC"
+      ],
+      "team": "Backend"
+    },
+    {
+      "full_name": "team/abc-web",
+      "aliases": [
+        "web bán hàng",
+        "frontend"
+      ],
+      "projects": [
+        "ABC"
+      ],
+      "team": "Frontend"
+    },
+    {
+      "full_name": "team/hr-core",
+      "aliases": [
+        "nhân sự",
+        "chấm công"
+      ],
+      "projects": [
+        "HR"
+      ],
+      "team": "Backend"
+    },
+    {
+      "full_name": "team/customer-app",
+      "aliases": [
+        "app khách hàng",
+        "mobile app"
+      ],
+      "projects": [
+        "MOB"
+      ],
+      "team": "Mobile"
+    },
+    {
+      "full_name": "team/old-portal",
+      "monitor": false
+    }
+  ],
+  "value_streams": [
+    {
+      "name": "Payment",
+      "code": "PAY",
+      "aliases": [
+        "thanh toán"
+      ],
+      "pms": [
+        "namnv"
+      ],
+      "projects": [
+        "PAY"
+      ],
+      "sprint_match": [
+        "VS Payment"
+      ],
+      "channel": "dev/vs-payment"
+    },
+    {
+      "name": "Core",
+      "pms": [
+        "hoapt"
+      ],
+      "sprint_match": [
+        "VS Core"
+      ]
+    }
+  ]
+}

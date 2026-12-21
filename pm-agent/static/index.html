@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý Jira + Gitea</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --accent: #2f5bd3; --accent-ink: #fff; --warn: #b4560f; --warn-bg: #fff4e8;
+    --bad: #b42318; --bad-bg: #fdecea; --ok: #1f7a4a; --ok-bg: #e9f6ef; --user: #eaf0ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#13161c; --panel:#1b1f27; --ink:#e7e9ee; --muted:#9aa2b2; --line:#2b313c;
+      --accent:#6d8fff; --warn:#f0a050; --warn-bg:#33261a; --bad:#ff8a80; --bad-bg:#3a1f1d;
+      --ok:#6fd39c; --ok-bg:#1a3326; --user:#24304d; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 7px 14px; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .hidden { display: none !important; }
+
+  /* Đăng nhập */
+  #login { height: 100%; display: grid; place-items: center; }
+  #login form { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px; width: min(360px, 92vw); display: grid; gap: 12px; }
+  #login h1 { font-size: 20px; margin: 0 0 4px; }
+  input[type=password] { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .err { color: var(--bad); min-height: 1.2em; font-size: 14px; }
+
+  /* Khung chính */
+  #app { height: 100%; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .title { font-weight: 650; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header nav { margin-left: auto; display: flex; gap: 6px; }
+  header nav button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  header nav button { white-space: nowrap; }
+  header > div:first-child { min-width: 0; }
+  header .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { flex: 1; min-height: 0; display: flex; }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* Chat */
+  #messages { flex: 1; overflow-y: auto; padding: 20px max(16px, calc((100% - 860px) / 2)); }
+  .msg { margin: 0 0 16px; display: flex; }
+  .msg .bubble { padding: 10px 14px; border-radius: 12px; max-width: 100%; overflow-x: auto; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { background: var(--user); max-width: 80%; white-space: pre-wrap; }
+  .msg.assistant .bubble { background: var(--panel); border: 1px solid var(--line); width: 100%; }
+  .bubble table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  .bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+  .bubble th { background: var(--bg); }
+  .bubble p { margin: 6px 0; } .bubble ul, .bubble ol { margin: 6px 0; padding-left: 22px; }
+  .bubble h3, .bubble h4 { margin: 12px 0 6px; font-size: 15px; }
+  .bubble code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .bubble pre { background: var(--bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
+  .bubble a { color: var(--accent); }
+  details.tools { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  details.tools div { font-family: ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+
+  #notesBar { margin: 0 max(16px, calc((100% - 860px) / 2)); padding: 8px 12px; border: 1px solid var(--warn);
+    background: var(--warn-bg); border-radius: 10px; font-size: 14px; margin-top: 10px; }
+  #notesBar b { color: var(--warn); }
+  #notesBar .nrow { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; }
+  #notesBar .nrow span { flex: 1; }
+  #notesBar button { font-size: 12px; padding: 2px 8px; }
+  .working { color: var(--muted); font-size: 14px; }
+  .working .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: pulse 1s infinite alternate; }
+  @keyframes pulse { from { opacity: .25 } to { opacity: 1 } }
+  .working .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; margin-top: 4px; word-break: break-all; }
+
+  .confirm { border: 2px solid var(--warn); background: var(--warn-bg); border-radius: 12px; padding: 14px; margin-top: 8px; }
+  .confirm h4 { margin: 0 0 8px; color: var(--warn); font-size: 15px; }
+  .confirm dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 14px; }
+  .confirm dt { color: var(--muted); } .confirm dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+  .confirm .actions { display: flex; gap: 8px; }
+
+  #composer { padding: 12px max(16px, calc((100% - 860px) / 2)) 16px; background: var(--bg); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chips button { font-size: 13px; padding: 4px 10px; border-radius: 999px; color: var(--muted); }
+  .inputrow { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; font: inherit; resize: none; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); max-height: 200px; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+  /* Giám sát */
+  #monitor { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); }
+  .mon-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .mon-head h2 { margin: 0; font-size: 18px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 140px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  table.mon { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+  table.mon th, table.mon td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.mon th { background: var(--bg); font-weight: 600; white-space: nowrap; }
+  .flag { display: inline-block; margin: 0 4px 4px 0; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; background: var(--warn-bg); color: var(--warn); }
+  .flag.bad { background: var(--bad-bg); color: var(--bad); }
+  .flag.good { background: var(--ok-bg); color: var(--ok); }
+  .muted { color: var(--muted); font-size: 13px; }
+  a.key { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .ask-btn { font-size: 12px; padding: 3px 8px; white-space: nowrap; }
+  .scope { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
+  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .person { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; text-align: left; }
+  .person.on { outline: 2px solid var(--accent); }
+  .person .nm { font-weight: 600; font-size: 14px; }
+  .person .st { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .person .bad { color: var(--bad); font-weight: 600; }
+  .person .free { color: var(--ok); font-weight: 600; }
+  tr.actrow td { background: var(--bg); padding: 0 !important; }
+  .actbox { padding: 12px 14px; display: grid; gap: 10px; font-size: 14px; }
+  .actbox .grp { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .actbox .lbl { color: var(--muted); min-width: 110px; }
+  .actbox textarea { min-height: 54px; flex: 1; min-width: 220px; }
+  .actbox select, .actbox input[type=date], .actbox input[type=text] { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .actbox .tbtn { font-size: 13px; padding: 4px 10px; }
+  .actbox .tbtn.done { border-color: var(--ok); color: var(--ok); }
+  .actbox .msg { font-size: 13px; }
+  .actbox .confirm { margin-top: 0; }
+  tr.isdone td { opacity: .55; }
+  #scrum { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .card table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .card th, .card td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .card th { color: var(--muted); font-weight: 600; }
+  tr.cur td { background: var(--ok-bg); font-weight: 600; }
+  tr.past td { color: var(--muted); }
+  .cfform { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cfform input { font: inherit; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 200px; }
+  .pv { background: var(--bg); border-radius: 8px; padding: 8px 10px; margin-top: 6px; font-size: 13px; white-space: pre-wrap; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; font-size: 14px; }
+  .filters select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  table.mon td.nowrap, a.key { white-space: nowrap; }
+
+  @media (max-width: 720px) {
+    header { flex-wrap: wrap; padding: 8px 12px; gap: 6px; }
+    header .meta { display: none; }
+    header nav { margin-left: 0; width: 100%; }
+    header nav button { flex: 1; padding: 6px 4px; font-size: 14px; }
+    .stat { min-width: 0; flex: 1 1 40%; padding: 8px 10px; }
+    #monInfo { width: 100%; word-break: break-word; }
+    table.mon, table.mon tbody, table.mon tr, table.mon td { display: block; width: 100%; }
+    table.mon thead { display: none; }
+    table.mon { background: none; border: 0; }
+    table.mon tr { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 6px 4px; }
+    table.mon td { border: 0; padding: 4px 10px; }
+    table.mon td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: 12px; }
+    .msg.user .bubble { max-width: 92%; }
+  }
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <form id="loginForm">
+    <h1>Trợ lý Jira + Gitea</h1>
+    <input id="pw" type="password" placeholder="Mật khẩu" autocomplete="current-password">
+    <button class="primary" type="submit">Đăng nhập</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div>
+      <div class="title">Trợ lý Jira + Gitea</div>
+      <div class="meta" id="meta"></div>
+    </div>
+    <nav>
+      <button data-view="chat" class="on">Trò chuyện</button>
+      <button data-view="monitor">Giám sát</button>
+      <button data-view="scrum">Scrum</button>
+      <button id="resetBtn" title="Xoá ngữ cảnh hội thoại">Cuộc mới</button>
+      <button id="logoutBtn" class="hidden">Thoát</button>
+    </nav>
+  </header>
+  <main>
+    <section class="view" id="view-chat">
+      <div id="notesBar" class="hidden"></div>
+      <div id="messages"></div>
+      <div id="composer">
+        <div class="chips" id="chips"></div>
+        <div class="inputrow">
+          <textarea id="input" rows="1" placeholder="Ví dụ: Giao cho Nam viết API đăng nhập, ưu tiên cao, hạn thứ 6 tuần này"></textarea>
+          <button class="primary" id="sendBtn">Gửi</button>
+        </div>
+        <div class="hint">Enter để gửi · Shift+Enter xuống dòng · Mọi thao tác thay đổi Jira đều cần bạn bấm Đồng ý</div>
+      </div>
+    </section>
+    <section class="view hidden" id="view-scrum">
+      <div id="scrum">
+        <div class="card"><h3>Lịch sprint <button class="primary" id="calSync">Đồng bộ từ Confluence</button><span class="muted" id="calInfo"></span></h3>
+          <div id="calBody" class="muted">Đang tải…</div></div>
+        <div class="card"><h3>Value stream & PM</h3><div id="vsBody" class="muted"></div>
+          <div class="hint">Khai báo bằng chat, ví dụ: <i>"PM của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
+        <div class="card"><h3>Lịch nhiệm vụ</h3><div id="ruleBody" class="muted"></div>
+          <div class="hint">Tạo bằng chat, ví dụ: <i>"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi PM của VS"</i>,
+            <i>"7h sáng ngày cuối mỗi sprint nhắc PM đóng sprint"</i>.</div></div>
+        <div class="card"><h3>Kết nối Confluence</h3>
+          <div class="cfform"><input id="cfPage" placeholder="Link trang lịch sprint"><input id="cfUser" placeholder="Tài khoản">
+            <input id="cfPass" type="password" placeholder="Mật khẩu (để trống = giữ nguyên)"><button id="cfSave">Lưu</button></div>
+          <div class="hint">Lưu thẳng vào <code>.env</code> trên máy chạy trợ lý, không gửi qua LLM. Trong khung chat cũng dùng được lệnh <code>/confluence</code>.</div>
+          <div class="msg" id="cfMsg"></div></div>
+      </div>
+    </section>
+    <section class="view hidden" id="view-monitor">
+      <div id="monitor">
+        <div class="mon-head">
+          <h2>Giám sát tiến độ</h2>
+          <button class="primary" id="refreshBtn">Làm mới</button>
+          <button id="syncBtn" title="Lấy lại project, thành viên, nhóm từ Jira">Đồng bộ danh bạ</button>
+          <span class="muted" id="monInfo"></span>
+          <span class="muted" id="dirInfo" style="width:100%"></span>
+        </div>
+        <div class="scope hidden" id="scope"></div>
+        <div class="stats" id="stats"></div>
+        <div class="people" id="people"></div>
+        <div class="filters hidden" id="filters">
+          <select id="fProject"><option value="">Mọi project</option></select>
+          <select id="fPerson"><option value="">Mọi người</option></select>
+          <select id="fSprint" class="hidden"><option value="">Mọi sprint</option></select>
+          <label><input type="checkbox" id="fFlag"> Chỉ việc có cảnh báo</label>
+          <span class="muted" id="fCount"></span>
+        </div>
+        <div id="monBody"><p class="muted">Bấm "Làm mới" để đối chiếu Jira với Gitea.</p></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let me = {}, lastHistoryLen = -1, pollTimer = null, shownConfirm = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("401"); }
+  if (!r.ok) throw new Error(data.error || r.status);
+  return data;
+}
+
+/* ---------- Markdown tối giản (đã escape HTML trước) ---------- */
+function inline(s) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function md(src) {
+  const lines = esc(src).split("\n"); let out = "", i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { let code = []; i++; while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]); i++; out += `<pre><code>${code.join("\n")}</code></pre>`; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1])) {
+      const row = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
+      let h = row(l); i += 2; let body = "";
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body += "<tr>" + row(lines[i++]).map(c => `<td>${c}</td>`).join("") + "</tr>";
+      out += `<table><thead><tr>${h.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`; continue;
+    }
+    if (/^#{1,6}\s/.test(l)) { out += `<h4>${inline(l.replace(/^#+\s/, ""))}</h4>`; i++; continue; }
+    if (/^\s*([-*+]|\d+\.)\s/.test(l)) {
+      const ordered = /^\s*\d+\./.test(l), tag = ordered ? "ol" : "ul"; let items = "";
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s/.test(lines[i])) items += `<li>${inline(lines[i++].replace(/^\s*([-*+]|\d+\.)\s/, ""))}</li>`;
+      out += `<${tag}>${items}</${tag}>`; continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    let para = [l]; i++;
+    while (i < lines.length && lines[i].trim() && !/^(\s*([-*+]|\d+\.)\s|#{1,6}\s|```|\s*\|)/.test(lines[i])) para.push(lines[i++]);
+    out += `<p>${inline(para.join("<br>"))}</p>`;
+  }
+  return out;
+}
+
+/* ---------- Đăng nhập ---------- */
+function showLogin() { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#pw").focus(); clearTimeout(pollTimer); }
+$("#loginForm").onsubmit = async e => {
+  e.preventDefault(); $("#loginErr").textContent = "";
+  try { await api("/api/login", {password: $("#pw").value}); start(); }
+  catch (err) { if (err.message !== "401") $("#loginErr").textContent = err.message; }
+};
+
+async function init() {
+  me = await api("/api/me");
+  if (me.logged_in) return start();
+  if (!me.need_password) { await api("/api/login", {}); return start(); }
+  showLogin();
+}
+
+function showProfile() {
+  const pf = me.profile || {};
+  $("#meta").textContent = [pf.display_name && `${pf.display_name} · ${pf.role_label}`,
+                            pf.scope && `Giám sát: ${pf.scope}`].filter(Boolean).join(" · ");
+  setChips(pf.role);
+  applyUI();
+}
+function applyUI() {
+  const show = !me.ui || me.ui.show_monitor !== false;
+  const btn = document.querySelector('nav [data-view="monitor"]');
+  btn.classList.toggle("hidden", !show);
+  if (!show && btn.classList.contains("on")) document.querySelector('nav [data-view="chat"]').click();
+}
+async function refreshMe() {
+  try { me = await api("/api/me"); showProfile(); showDir(me.directory); } catch {}
+  loadNotes();
+}
+async function loadNotes() {
+  let r; try { r = await api("/api/notes"); } catch { return; }
+  const bar = $("#notesBar");
+  if (!r.due || !r.due.length) { bar.classList.add("hidden"); return; }
+  bar.innerHTML = `<b>Nhắc nhở hôm nay (${r.due.length})</b>` + r.due.map(n =>
+    `<div class="nrow"><span>${esc(n.text)}</span><button data-note="${n.id}">Xong</button></div>`).join("");
+  bar.classList.remove("hidden");
+  bar.querySelectorAll("[data-note]").forEach(b => b.onclick = async () => {
+    b.disabled = true; await api("/api/notes/done", {id: +b.dataset.note}).catch(() => {}); loadNotes();
+  });
+}
+
+function start() {
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  showProfile();
+  $("#logoutBtn").classList.toggle("hidden", !me.need_password);
+  showDir(me.directory);
+  lastHistoryLen = -1; poll(); loadNotes(); $("#input").focus();
+}
+
+/* ---------- Chat ---------- */
+const SUGGEST = {
+  sm: ["Lịch sprint hiện tại thế nào?", "Sprint này của từng VS còn bao nhiêu việc?",
+       "Các lịch nhắc tự động đang có", "Đồng bộ lịch sprint từ Confluence"],
+  pm: ["Tình hình các dự án hôm nay thế nào?", "Việc nào trễ hạn hoặc có nguy cơ trễ trong tuần này?",
+       "Nhóm nào đang quá tải, nhóm nào còn rảnh?", "Các issue có PR đã merge nhưng chưa Done"],
+  lead: ["Nhóm mình hôm nay có ai đang kẹt không?", "Ai trong nhóm đang ít việc nhất?",
+         "PR nào của nhóm đang chờ review?", "Việc nào của nhóm sắp đến hạn trong 3 ngày tới?"],
+  dev: ["Hôm nay tôi cần làm gì?", "Việc nào của tôi sắp đến hạn?",
+        "PR của tôi đang chờ review", "Việc nào của tôi đã merge nhưng chưa chuyển Done?"],
+};
+function setChips(role) {
+  $("#chips").innerHTML = (SUGGEST[role] || SUGGEST.lead).map(s => `<button>${esc(s)}</button>`).join("");
+}
+$("#chips").onclick = e => { if (e.target.tagName === "BUTTON") send(e.target.textContent); };
+
+function renderHistory(history) {
+  $("#messages").innerHTML = history.length ? history.map(m => {
+    if (m.role === "user") return `<div class="msg user"><div class="bubble">${esc(m.text)}</div></div>`;
+    const logs = (m.logs || []).length ? `<details class="tools"><summary>${m.logs.length} bước đã thực hiện</summary>${m.logs.map(l => `<div>${esc(l)}</div>`).join("")}</details>` : "";
+    return `<div class="msg assistant"><div class="bubble">${md(m.text)}${logs}</div></div>`;
+  }).join("") : `<div class="muted" style="text-align:center;margin-top:12vh">Giao việc hoặc hỏi tiến độ bằng tiếng Việt.<br>Trợ lý sẽ hỏi bạn trước khi tạo, giao hay đổi trạng thái issue.</div>`;
+}
+
+const FIELD = {project: "Project", summary: "Tiêu đề", description: "Mô tả", issuetype: "Loại", assignee: "Người nhận",
+  priority: "Ưu tiên", start_date: "Ngày bắt đầu", issue: "Issue", duedate: "Ngày kết thúc (hạn)", labels: "Nhãn", components: "Component", key: "Issue", to_status: "Trạng thái mới", body: "Nội dung"};
+function renderLive(s) {
+  document.getElementById("live")?.remove(); shownConfirm = null;
+  if (s.state === "idle") return;
+  const box = document.createElement("div"); box.id = "live"; box.className = "msg assistant";
+  let html = `<div class="bubble"><div class="working"><span class="dot"></span>${s.state === "confirm" ? "Đang chờ bạn xác nhận" : "Đang xử lý…"}`;
+  html += s.logs.slice(-6).map(l => `<div class="log">${esc(l)}</div>`).join("") + "</div>";
+  if (s.state === "confirm" && s.pending) {
+    const labels = {jira_create_issue: "Tạo issue mới", jira_assign: "Giao / đổi người thực hiện", jira_update: "Cập nhật issue",
+                    jira_transition: "Chuyển trạng thái", jira_comment: "Thêm bình luận",
+                    mm_send: "Gửi tin Mattermost", mm_nudge: "Giục tiến độ qua Mattermost",
+                    team_update: "Cập nhật nhóm (danh bạ local)", project_manage: "Khai báo project quản lý (danh bạ local)",
+                    member_update: "Cập nhật thành viên (danh bạ local)", product_update: "Cập nhật sản phẩm (danh bạ local)",
+                    product_add: "Thêm sản phẩm (danh bạ local)", batch: "Xác nhận các thao tác sau"};
+    html += `<div class="confirm"><h4>${esc(labels[s.pending.name] || s.pending.name)}</h4><dl>` +
+      Object.entries(s.pending.args).map(([k, v]) => {
+        const st = k.startsWith("⚠") ? ' style="color:var(--bad);font-weight:600"' : "";
+        return `<dt${st}>${esc(FIELD[k] || k)}</dt><dd${st}>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`;
+      }).join("") +
+      `</dl><div class="actions"><button class="primary" data-ok="1">Đồng ý</button><button data-ok="0">Huỷ</button></div></div>`;
+    shownConfirm = JSON.stringify(s.pending);
+  }
+  box.innerHTML = html + "</div>";
+  $("#messages").appendChild(box);
+  box.querySelectorAll("[data-ok]").forEach(b => b.onclick = async () => {
+    box.querySelectorAll("[data-ok]").forEach(x => x.disabled = true);
+    await api("/api/confirm", {approved: b.dataset.ok === "1"}).catch(() => {}); poll();
+  });
+}
+
+let lastLive = "";
+async function poll() {
+  clearTimeout(pollTimer);
+  let s; try { s = await api("/api/poll"); } catch { return; }
+  const nearBottom = $("#messages").scrollHeight - $("#messages").scrollTop - $("#messages").clientHeight < 80;
+  if (s.history.length !== lastHistoryLen) {
+    if (lastHistoryLen >= 0 && s.state === "idle") refreshMe();   // vai trò / phạm vi có thể vừa đổi
+    renderHistory(s.history); lastHistoryLen = s.history.length; lastLive = "";
+  }
+  const live = JSON.stringify([s.state, s.logs, s.pending]);
+  if (live !== lastLive) { renderLive(s); lastLive = live; if (nearBottom || s.state === "confirm") $("#messages").scrollTop = 1e9; }
+  const busy = s.state !== "idle";
+  $("#sendBtn").disabled = busy; $("#resetBtn").disabled = busy;
+  pollTimer = setTimeout(poll, busy ? 800 : 4000);
+}
+
+async function send(text) {
+  text = (text ?? $("#input").value).trim(); if (!text) return;
+  $("#input").value = ""; autosize();
+  try { await api("/api/ask", {text}); } catch (e) { alert(e.message); }
+  lastHistoryLen = -1; await poll(); $("#messages").scrollTop = 1e9;
+}
+$("#sendBtn").onclick = () => send();
+$("#input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$("#sendBtn").disabled) send(); } });
+const autosize = () => { const t = $("#input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; };
+$("#input").addEventListener("input", autosize);
+$("#resetBtn").onclick = async () => { if (confirm("Bắt đầu cuộc trò chuyện mới?")) { await api("/api/reset", {}); lastHistoryLen = -1; poll(); } };
+$("#logoutBtn").onclick = async () => { await api("/api/logout", {}).catch(() => {}); showLogin(); };
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll("nav [data-view]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav [data-view]").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + b.dataset.view));
+  if (b.dataset.view === "monitor" && !$("#monBody table")) loadReport();
+  if (b.dataset.view === "scrum") loadScrum();
+});
+
+/* ---------- Giám sát ---------- */
+const flagClass = f => /QUÁ HẠN|chưa có commit|Không có commit|CHƯA GIAO|ĐÃ ĐÓNG/.test(f) ? "bad" : "";
+let REPORT = null, FILTER = {project: "", person: "", flag: false, sprint: ""};
+async function loadReport() {
+  $("#refreshBtn").disabled = true; $("#monInfo").textContent = "Đang đối chiếu Jira với Gitea…";
+  try {
+    REPORT = await api("/api/report");
+    const items = REPORT.issues || [];
+    const count = re => items.filter(i => i.flags.some(f => re.test(f))).length;
+    $("#scope").innerHTML = REPORT.scope ? `<b>Phạm vi giám sát:</b> ${esc(REPORT.scope)}` + (REPORT.note ? ` · <span class="err">${esc(REPORT.note)}</span>` : "") : "";
+    $("#scope").classList.toggle("hidden", !REPORT.scope);
+    $("#stats").innerHTML = [
+      [items.length, "Việc đang mở"], [items.filter(i => i.flags.length).length, "Có cảnh báo"], [count(/QUÁ HẠN/), "Quá hạn"],
+      [count(/Không có commit|chưa có commit/), "Đứng yên / chưa code"], [count(/PR đã merge/), "Merge chưa Done"],
+      [count(/CHƯA GIAO/), "Chưa giao ai"],
+    ].map(([n, t]) => `<div class="stat"><b>${n}</b><span>${t}</span></div>`).join("");
+    $("#people").innerHTML = (REPORT.members || []).map(m => `<button class="person" data-user="${esc(m.user || "__none__")}">
+        <div class="nm">${esc(m.name)}${m.in_team ? ' <span class="muted">· nhóm</span>' : ""}</div>
+        <div class="st">${m.open} việc${m.flagged ? ` · <span class="bad">${m.flagged} cảnh báo</span>` : ""}${m.overdue ? ` · <span class="bad">${m.overdue} quá hạn</span>` : ""}${!m.open ? ' · <span class="free">đang trống việc</span>' : ""}</div>
+        ${m.last_commit ? `<div class="st">commit gần nhất ${esc(m.last_commit)}</div>` : ""}</button>`).join("");
+    $("#people").querySelectorAll(".person").forEach(b => b.onclick = () => {
+      FILTER.person = FILTER.person === b.dataset.user ? "" : b.dataset.user; $("#fPerson").value = FILTER.person; renderTable();
+    });
+    const projects = [...new Set(items.map(i => i.project))].sort();
+    $("#fProject").innerHTML = `<option value="">Mọi project</option>` + projects.map(p => `<option>${esc(p)}</option>`).join("");
+    $("#fPerson").innerHTML = `<option value="">Mọi người</option>` + (REPORT.members || []).map(m =>
+      `<option value="${esc(m.user || "__none__")}">${esc(m.name)}</option>`).join("");
+    const sprints = [...new Map(items.filter(i => i.sprint).map(i => [String(i.sprint.id), i.sprint])).values()];
+    $("#fSprint").innerHTML = `<option value="">Mọi sprint</option>` + sprints.map(sp =>
+      `<option value="${sp.id}">${esc(sp.name)}${sp.state === "active" ? " (đang chạy)" : sp.state === "future" ? " (sắp tới)" : ""}</option>`).join("")
+      + `<option value="__none__">Không thuộc sprint (backlog)</option>`;
+    $("#fSprint").classList.toggle("hidden", !sprints.length);
+    $("#fProject").value = FILTER.project; $("#fPerson").value = FILTER.person; $("#fFlag").checked = FILTER.flag; $("#fSprint").value = FILTER.sprint;
+    $("#filters").classList.toggle("hidden", !items.length);
+    $("#monInfo").textContent = `Cập nhật ${new Date().toLocaleTimeString("vi-VN")}`;
+    renderTable();
+  } catch (e) {
+    if (e.message !== "401") { $("#monInfo").textContent = ""; $("#monBody").innerHTML = `<p class="err">Lỗi: ${esc(e.message)}</p>`; }
+  } finally { $("#refreshBtn").disabled = false; }
+}
+function renderTable() {
+  const all = (REPORT && REPORT.issues) || [];
+  document.querySelectorAll(".person").forEach(b => b.classList.toggle("on", b.dataset.user === FILTER.person));
+  const items = all.filter(i => (!FILTER.project || i.project === FILTER.project)
+    && (!FILTER.person || (FILTER.person === "__none__" ? !i.assignee : i.assignee === FILTER.person))
+    && (!FILTER.flag || i.flags.length)
+    && (!FILTER.sprint || (FILTER.sprint === "__none__" ? !i.sprint : i.sprint && String(i.sprint.id) === FILTER.sprint)));
+  $("#fCount").textContent = items.length === all.length ? "" : `${items.length}/${all.length} việc`;
+  if (!all.length) { $("#monBody").innerHTML = `<p class="muted">${esc((REPORT && REPORT.note) || "Không có việc nào đang mở trong phạm vi.")}</p>`; return; }
+  if (!items.length) { $("#monBody").innerHTML = `<p class="muted">Không có việc nào khớp bộ lọc.</p>`; return; }
+  $("#monBody").innerHTML = `<table class="mon"><thead><tr><th>Issue</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Gitea</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
+    items.map(i => {
+      const lc = i.last_commit;
+      const git = [
+        `${i.commit_count} commit` + (i.days_since_last_commit != null ? ` · gần nhất ${i.days_since_last_commit} ngày trước` : ""),
+        i.branches.length ? `Branch: ${i.branches.map(esc).join(", ")}` : "",
+        i.pulls.length ? "PR: " + i.pulls.map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.number}</a> (${esc(p.state)})`).join(", ") : "",
+        lc ? `<span class="muted">${esc(lc.message.split("\n")[0])}</span>` : "",
+      ].filter(Boolean).join("<br>");
+      const flags = i.flags.length ? i.flags.map(f => `<span class="flag ${flagClass(f)}">${esc(f)}</span>`).join("") : `<span class="flag good">Ổn</span>`;
+      return `<tr data-row="${esc(i.key)}" class="${i.done ? "isdone" : ""}"><td><a class="key" href="${esc(me.jira_url || "")}/browse/${esc(i.key)}" target="_blank" rel="noopener">${esc(i.key)}</a><br>${esc(i.summary)}</td>
+        <td data-l="Người làm">${esc(i.assignee_name || i.assignee || "—")}${i.assignee_name ? `<br><span class="muted">${esc(i.assignee)}</span>` : ""}</td>
+        <td data-l="Trạng thái">${esc(i.status)} <span class="muted">· ${esc(i.priority || "")}</span>${i.sprint ? `<br><span class="muted" title="Sprint">⟳ ${esc(i.sprint.name)}${i.sprint.end ? " · hết " + esc(i.sprint.end) : ""}</span>` : ""}</td>
+        <td class="nowrap" data-l="Hạn">${esc(i.duedate || "—")}</td><td data-l="Gitea">${git}</td><td data-l="Cảnh báo">${flags}</td>
+        <td><button class="ask-btn" data-act="${esc(i.key)}">Thao tác ▾</button> <button class="ask-btn" data-key="${esc(i.key)}">Hỏi trợ lý</button></td></tr>`;
+    }).join("") + "</tbody></table>";
+  $("#monBody").querySelectorAll("[data-key]").forEach(b => b.onclick = () => {
+    document.querySelector('nav [data-view="chat"]').click();
+    send(`${b.dataset.key} tiến độ thế nào, cần nhắc ai làm gì?`);
+  });
+  $("#monBody").querySelectorAll("[data-act]").forEach(b => b.onclick = () => openActions(b.dataset.act, b.closest("tr")));
+}
+
+/* ---------- Thao tác trên từng issue ---------- */
+async function openActions(key, tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains("actrow")) { next.remove(); return; }
+  document.querySelectorAll("tr.actrow").forEach(r => r.remove());
+  const row = document.createElement("tr"); row.className = "actrow";
+  row.innerHTML = `<td colspan="7"><div class="actbox">Đang tải thao tác của ${esc(key)}…</div></td>`;
+  tr.after(row);
+  const box = row.querySelector(".actbox");
+  let info; try { info = await api("/api/issue/transitions?key=" + encodeURIComponent(key)); }
+  catch (e) { box.innerHTML = `<span class="err">Lỗi: ${esc(e.message)}</span>`; return; }
+  const issue = (REPORT.issues || []).find(i => i.key === key) || {};
+  box.innerHTML = `
+    <div class="grp"><span class="lbl">Trạng thái</span><b>${esc(info.status)}</b> →
+      ${info.transitions.map(t => `<button class="tbtn ${t.category === "done" ? "done" : ""}" data-to="${esc(t.name)}" title="${esc(t.name)}">${esc(t.to)}</button>`).join("") || `<span class="muted">${info.transitions_error ? "không lấy được bước chuyển: " + esc(info.transitions_error) : "không có bước chuyển nào"}</span>`}</div>
+    <div class="grp"><span class="lbl">Ngày</span>
+      ${info.date_fields.start ? `bắt đầu <input type="date" data-f="start_date">` : `<span class="muted" title="Jira không có trường ngày bắt đầu">bắt đầu: —</span>`}
+      kết thúc <input type="date" data-f="duedate" value="${esc(info.duedate || "")}"> <button class="tbtn" data-do="dates">Lưu ngày</button></div>
+    ${info.sprints && info.sprints.length ? `<div class="grp"><span class="lbl">Sprint</span>${info.sprint ? `<b>${esc(info.sprint.name)}</b> →` : '<span class="muted">(backlog)</span> →'}
+      <select data-f="sprint">${info.sprints.map(sp => `<option value="${sp.id}" ${info.sprint && info.sprint.id === sp.id ? "selected" : ""}>${esc(sp.name)}${sp.state === "active" ? " (đang chạy)" : " (sắp tới)"}</option>`).join("")}<option value="backlog">Backlog (bỏ khỏi sprint)</option></select>
+      <button class="tbtn" data-do="sprint">Chuyển sprint</button></div>` : ""}
+    <div class="grp"><span class="lbl">Giao cho</span><input type="text" data-f="assignee" placeholder="Tên / biệt danh / username" value="">
+      <button class="tbtn" data-do="assign">Giao lại</button></div>
+    <div class="grp"><span class="lbl">Bình luận</span><textarea data-f="body" placeholder="Nội dung bình luận"></textarea>
+      <button class="tbtn" data-do="comment">Gửi</button></div>
+    ${info.mattermost ? `<label class="muted"><input type="checkbox" data-f="notify" checked> Nhắn Mattermost cho người làm</label>` : ""}
+    <div class="msg"></div>`;
+  const val = f => { const el = box.querySelector(`[data-f="${f}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value.trim()) : undefined; };
+  const notifyArg = () => (info.mattermost ? {notify: val("notify")} : {});
+  box.querySelectorAll("[data-to]").forEach(b => b.onclick = () =>
+    doAction(key, "transition", {key, to_status: b.dataset.to, ...notifyArg()}, box));
+  box.querySelector('[data-do="dates"]').onclick = () => {
+    const a = {key, start_date: val("start_date"), duedate: val("duedate"), ...notifyArg()};
+    if (!a.start_date && !a.duedate) return showMsg(box, "Chọn ít nhất một ngày.", true);
+    doAction(key, "dates", a, box);
+  };
+  const sb = box.querySelector('[data-do="sprint"]');
+  if (sb) sb.onclick = () => doAction(key, "sprint", {issues: [key], sprint: val("sprint")}, box);
+  box.querySelector('[data-do="assign"]').onclick = () => {
+    if (!val("assignee")) return showMsg(box, "Nhập tên người nhận.", true);
+    doAction(key, "assign", {key, assignee: val("assignee"), ...notifyArg()}, box);
+  };
+  box.querySelector('[data-do="comment"]').onclick = () => {
+    if (!val("body")) return showMsg(box, "Nhập nội dung bình luận.", true);
+    doAction(key, "comment", {key, body: val("body"), ...notifyArg()}, box);
+  };
+}
+function showMsg(box, text, bad) { box.querySelector(".msg").innerHTML = `<span class="${bad ? "err" : "muted"}">${esc(text)}</span>`; }
+
+async function doAction(key, action, args, box) {
+  const msg = box.querySelector(".msg");
+  msg.innerHTML = '<span class="muted">Đang kiểm tra…</span>';
+  let pv;
+  try { pv = await api("/api/issue/action", {action, args, execute: false}); }
+  catch (e) { return showMsg(box, e.message, true); }
+  if (pv.unchanged) return showMsg(box, pv.message || "Không có gì thay đổi.");
+  msg.innerHTML = `<div class="confirm"><h4>${esc(pv.title)} — ${esc(key)}</h4><dl>` +
+    Object.entries(pv.preview).map(([k, v]) => {
+      const st = k.startsWith("⚠") ? ' style="color:var(--bad);font-weight:600"' : "";
+      return `<dt${st}>${esc(FIELD[k] || k)}</dt><dd${st}>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`;
+    }).join("") + `</dl><div class="actions"><button class="primary" data-ok="1">Đồng ý</button><button data-ok="0">Huỷ</button></div></div>`;
+  msg.querySelector('[data-ok="0"]').onclick = () => { msg.innerHTML = ""; };
+  msg.querySelector('[data-ok="1"]').onclick = async e => {
+    e.target.disabled = true; msg.innerHTML = '<span class="muted">Đang ghi lên Jira…</span>';
+    let r;
+    try { r = await api("/api/issue/action", {action, args, execute: true}); }
+    catch (err) { return showMsg(box, err.message, true); }
+    const res = r.result || {};
+    const i = (REPORT.issues || []).find(x => x.key === key);
+    let note = "";
+    if (i && action === "transition") { i.status = res.status; if (res.status_category === "done") { i.done = true; i.flags = []; } note = `đã chuyển sang ${res.status}`; }
+    if (i && action === "dates") { if (args.duedate) i.duedate = args.duedate; note = "đã cập nhật ngày"; }
+    if (i && action === "assign") { i.assignee = res.assignee; i.assignee_name = ""; note = `đã giao cho ${res.assignee}`; }
+    if (action === "comment") note = "đã thêm bình luận";
+    if (action === "sprint") {
+      const opt = box.querySelector('[data-f="sprint"] option:checked');
+      const nm = opt ? opt.textContent.replace(/ \((đang chạy|sắp tới)\)$/, "") : "";
+      note = res.backlog ? "đã trả về backlog" : `đã chuyển vào sprint ${nm}`;
+      if (i) i.sprint = res.backlog ? null : {id: res.sprint, name: nm, state: "", end: null};
+    }
+    const mm = res.mattermost ? ` · Mattermost: ${(res.mattermost.sent || []).join(", ") || (res.mattermost.errors || []).join("; ")}` : "";
+    const warn = res.warning ? ` · ⚠ ${res.warning}` : "";
+    renderTable();
+    $("#monInfo").textContent = `✓ ${key}: ${note}${mm}${warn}`;
+  };
+}
+$("#fProject").onchange = e => { FILTER.project = e.target.value; renderTable(); };
+$("#fPerson").onchange = e => { FILTER.person = e.target.value; renderTable(); };
+$("#fFlag").onchange = e => { FILTER.flag = e.target.checked; renderTable(); };
+$("#fSprint").onchange = e => { FILTER.sprint = e.target.value; renderTable(); };
+$("#refreshBtn").onclick = loadReport;
+
+/* ---------- Tab Scrum ---------- */
+async function loadScrum() {
+  let d; try { d = await api("/api/scrum"); } catch (e) { $("#calBody").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  const c = d.calendar || {};
+  $("#calInfo").textContent = [c.source, c.synced_at && "đồng bộ " + c.synced_at.replace("T", " "), c.method && "(" + c.method + ")"].filter(Boolean).join(" · ");
+  $("#calBody").innerHTML = (c.warnings || []).map(w => `<div class="err">⚠ ${esc(w)}</div>`).join("") + ((c.sprints || []).length ?
+    `<table><thead><tr><th>PI</th><th>Iteration</th><th>Sprint</th><th>Bắt đầu</th><th>Kết thúc</th><th>Trạng thái</th></tr></thead><tbody>` +
+    c.sprints.map(x => `<tr class="${x.status === "đang chạy" ? "cur" : x.status === "đã qua" ? "past" : ""}"><td>PI${x.pi}</td><td>Iteration ${x.iteration}</td>
+      <td>${esc(x.name)}</td><td>${esc(x.start)}</td><td>${esc(x.end)}</td><td>${esc(x.status)}${x.status === "đang chạy" && c.current ? (c.current.days_left > 0 ? ` · còn ${c.current.days_left} ngày` : " · kết thúc hôm nay") : ""}</td></tr>`).join("") + "</tbody></table>"
+    : `<span class="muted">Chưa có lịch. Cấu hình Confluence bên dưới rồi bấm "Đồng bộ", hoặc nhập qua chat: <i>"lịch sprint: 2.3 30/11 11/12, 2.4 14/12 25/12"</i>.</span>`);
+  $("#vsBody").innerHTML = d.vs.length ? `<table><thead><tr><th>VS</th><th>Mã</th><th>PM</th><th>Project</th><th>Kênh</th></tr></thead><tbody>` +
+    d.vs.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.code || "")}</td><td>${esc(v.pms.join(", ") || "—")}</td><td>${esc((v.projects || []).join(", "))}</td><td>${esc(v.channel || "")}</td></tr>`).join("") + "</tbody></table>"
+    : "Chưa khai báo VS nào.";
+  $("#ruleBody").innerHTML = d.rules.length ? `<table><thead><tr><th>Id</th><th>Quy tắc</th><th>Lần chạy tới</th><th>Gần nhất</th><th></th></tr></thead><tbody>` +
+    d.rules.map(r => { const l = (r.last || [])[0];
+      return `<tr data-rule="${esc(r.id)}"><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span></td>
+      <td>${r.enabled ? esc(r.next.join(", ") || "—") : '<span class="muted">đang tắt</span>'}</td>
+      <td class="muted">${l ? esc(l.at.replace("T", " ")) + (l.error ? ` <span class="err">${esc(l.error)}</span>` : l.sent ? " · gửi " + esc(l.sent.join(", ")) : l.fallback ? " · " + esc(l.fallback) : "") : "—"}</td>
+      <td style="white-space:nowrap"><button class="ask-btn" data-op="preview">Xem trước</button> <button class="ask-btn" data-op="send">Gửi ngay</button>
+        <button class="ask-btn" data-op="toggle" data-en="${r.enabled ? 0 : 1}">${r.enabled ? "Tắt" : "Bật"}</button></td></tr>
+      <tr class="pvrow hidden"><td colspan="5"><div class="pv"></div></td></tr>`; }).join("") + "</tbody></table>"
+    : "Chưa có quy tắc nào.";
+  $("#ruleBody").querySelectorAll("[data-op]").forEach(b => b.onclick = () => ruleOp(b.closest("tr").dataset.rule, b.dataset.op, b));
+  $("#cfPage").value = d.confluence.page || ""; $("#cfUser").value = d.confluence.user || "";
+  $("#cfPass").placeholder = d.confluence.password_set ? "Mật khẩu đã đặt (để trống = giữ nguyên)" : "Mật khẩu";
+}
+async function ruleOp(id, op, btn) {
+  const row = btn.closest("tr"), pvrow = row.nextElementSibling, pv = pvrow.querySelector(".pv");
+  if (op === "toggle") { await api("/api/scrum/rule", {id, op, enabled: btn.dataset.en === "1"}).catch(e => alert(e.message)); return loadScrum(); }
+  pvrow.classList.remove("hidden"); pv.textContent = "Đang soạn tin…";
+  let r; try { r = await api("/api/scrum/rule", {id, op: "preview"}); } catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  pv.innerHTML = `<b>${esc(r.rule)}</b> · ${esc(r.sprint || "")}` + (r.notes || []).map(n => `<div class="err">⚠ ${esc(n)}</div>`).join("") +
+    (r.messages.length ? r.messages.map(m => `<div style="margin-top:8px"><b>→ ${esc(m.to)}</b><div>${md(m.text)}</div></div>`).join("") : "<div>Không có tin nào để gửi.</div>") +
+    (op === "send" && r.messages.length ? `<div class="actions" style="margin-top:8px"><button class="primary" data-ok="1">Gửi ${r.messages.length} tin này</button> <button data-ok="0">Huỷ</button></div>` : "");
+  const ok = pv.querySelector('[data-ok="1"]');
+  if (ok) { ok.onclick = async () => { ok.disabled = true; try { const x = await api("/api/scrum/rule", {id, op: "send"});
+              pv.innerHTML = `✓ ${esc((x.sent || []).join(", ") || x.fallback || x.message || "xong")}` + (x.errors ? `<div class="err">${esc(x.errors.join("; "))}</div>` : ""); }
+            catch (e) { pv.innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
+            pv.querySelector('[data-ok="0"]').onclick = () => pvrow.classList.add("hidden"); }
+}
+$("#calSync").onclick = async () => {
+  $("#calSync").disabled = true; $("#calInfo").textContent = "Đang đọc trang Confluence…";
+  try { const r = await api("/api/scrum/sync", {}); $("#calInfo").textContent = `✓ ${r.count} sprint (${r.method})`; await loadScrum(); }
+  catch (e) { $("#calInfo").textContent = "Lỗi: " + e.message; } finally { $("#calSync").disabled = false; }
+};
+$("#cfSave").onclick = async () => {
+  try { const r = await api("/api/scrum/confluence", {page: $("#cfPage").value, user: $("#cfUser").value, password: $("#cfPass").value});
+        $("#cfPass").value = ""; $("#cfMsg").innerHTML = `<span class="muted">✓ Đã lưu. Mật khẩu: ${r.password_set ? "đã đặt" : "chưa đặt"}.</span>`; }
+  catch (e) { $("#cfMsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+};
+
+function showDir(d) {
+  if (!d) return;
+  $("#dirInfo").textContent = d.synced_at
+    ? `Danh bạ: ${d.members} thành viên, ${d.projects} project, ${d.teams} nhóm, ${d.products || 0} sản phẩm, ${d.repos || 0} repo, ${d.channels || 0} kênh Mattermost · đồng bộ lúc ${d.synced_at.replace("T", " ")}` + (d.error ? ` · lỗi lần gần nhất: ${d.error}` : "")
+    : "Danh bạ chưa đồng bộ" + (d.error ? `: ${d.error}` : "");
+}
+$("#syncBtn").onclick = async () => {
+  $("#syncBtn").disabled = true; $("#dirInfo").textContent = "Đang đồng bộ danh bạ từ Jira…";
+  try { const r = await api("/api/sync", {}); showDir(r.directory); }
+  catch (e) { $("#dirInfo").textContent = "Lỗi: " + e.message; }
+  finally { $("#syncBtn").disabled = false; }
+};
+
+init().catch(() => {});
+</script>
+</body>
+</html>

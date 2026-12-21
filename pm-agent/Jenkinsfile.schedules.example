@@ -1,0 +1,36 @@
+// Lịch nhắc của Scrum Master chạy trên Jenkins (máy local có thể tắt).
+// Cần trong workspace: schedules.json + directory.json (VS và PM) — commit vào repo pm-agent hoặc copy vào.
+// schedule_state.json (đánh dấu đã gửi) và sprint_calendar.json nằm lại trong workspace giữa các lần build:
+// KHÔNG bật "Delete workspace before build", nếu không sẽ gửi lặp.
+// Chỉ chạy lịch ở MỘT nơi (Jenkins HOẶC web trên máy local); hai máy khác nhau không chia sẻ được dấu "đã gửi".
+pipeline {
+  agent { label 'windows' }
+  triggers { cron('H/15 6-18 * * 1-5') }           // 15 phút một lần, 6h–18h thứ 2–6 (giờ server Jenkins)
+  options { timeout(time: 10, unit: 'MINUTES'); disableConcurrentBuilds() }
+  environment {
+    PYTHONUTF8      = '1'
+    PYTHON          = 'python'
+    JIRA_URL        = 'http://jira.local:8080'
+    LLM_BASE_URL    = 'http://litellm.local:4000/v1'
+    LLM_MODEL       = 'qwen3.6-27b'
+    ME_ROLE         = 'sm'
+    MM_ENABLED      = 'true'
+    MM_URL          = 'http://mattermost.local:8065'
+    CONFLUENCE_PAGE = 'http://confluence.local/pages/viewpage.action?pageId=123456'
+    CALENDAR_SYNC_TIME = '06:30'
+  }
+  stages {
+    stage('Lịch nhắc') {
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'jira-bot', usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_PASSWORD'),
+          usernamePassword(credentialsId: 'mattermost-bot', usernameVariable: 'MM_USER', passwordVariable: 'MM_PASSWORD'),
+          usernamePassword(credentialsId: 'confluence-bot', usernameVariable: 'CONFLUENCE_USER', passwordVariable: 'CONFLUENCE_PASSWORD'),
+          string(credentialsId: 'litellm-key', variable: 'LLM_API_KEY'),
+        ]) {
+          bat '@chcp 65001 >nul & %PYTHON% main.py --run-schedules'
+        }
+      }
+    }
+  }
+}

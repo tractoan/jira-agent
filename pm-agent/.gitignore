@@ -1,0 +1,16 @@
+.env
+user_map.json
+__pycache__/
+reports/
+directory.cache.json
+directory.cache.tmp
+notes.json
+notes.json.tmp
+directory.json.tmp
+schedule_state.json
+schedule.lock
+sprint_calendar.json
+schedules.json.tmp
+schedule_state.json.tmp
+sprint_calendar.json.tmp
+directory.json

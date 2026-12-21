@@ -1,0 +1,34 @@
+// Job báo cáo sáng của pm-agent, chạy trên Jenkins theo lịch (không phụ thuộc máy local).
+// Tạo một Pipeline job, "Pipeline script from SCM" trỏ tới repo devops/pm-agent trên Gitea, Script Path = Jenkinsfile.report.example
+pipeline {
+  agent any                  // Jenkins trên Windows: dùng `bat`. Node Linux: đổi thành sh 'python3 main.py --report > bao-cao-sang.md'
+  triggers { cron('H 8 * * 1-5') }                   // khoảng 8h sáng thứ 2–6 (theo múi giờ của server Jenkins)
+  options { timeout(time: 20, unit: 'MINUTES') }
+  environment {
+    PYTHONUTF8           = '1'
+    PYTHON               = 'python'   // hoặc 'py -3', hoặc C:\\Python312\\python.exe
+    JIRA_URL             = 'http://jira.local:8080'
+    GITEA_URL            = 'http://gitea.local:3000'
+    LLM_BASE_URL         = 'http://litellm.local:4000/v1'
+    LLM_MODEL            = 'qwen3.6-27b'
+    JIRA_DEFAULT_PROJECT = 'ABC'
+    GITEA_REPOS          = 'team/backend,team/frontend'
+    STALE_DAYS           = '3'
+  }
+  stages {
+    stage('Báo cáo') {
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'jira-bot', usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_PASSWORD'),
+          string(credentialsId: 'gitea-token', variable: 'GITEA_TOKEN'),
+          string(credentialsId: 'litellm-key', variable: 'LLM_API_KEY'),
+        ]) {
+          bat '@chcp 65001 >nul & %PYTHON% main.py --report > bao-cao-sang.md && type bao-cao-sang.md'
+        }
+        archiveArtifacts artifacts: 'bao-cao-sang.md'
+        // Gửi đi nếu muốn, ví dụ email (plugin Email Extension):
+        // emailext subject: "Báo cáo tiến độ ${new Date().format('dd/MM')}", body: readFile('bao-cao-sang.md'), to: 'ban@congty.vn'
+      }
+    }
+  }
+}

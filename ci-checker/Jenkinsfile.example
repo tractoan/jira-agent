@@ -1,0 +1,47 @@
+// Thêm stage "Jira check" vào Jenkinsfile của TỪNG repo dự án (multibranch pipeline, trigger bởi webhook Gitea).
+// Bản cho Jenkins trên WINDOWS. Nếu node Linux: đổi `bat` thành `sh` và lệnh thành 'python3 .ci-checker/ci_check.py'.
+// Code ci-checker được lấy từ repo Gitea riêng mỗi lần build => sửa ci-checker chỉ cần push, không phải cài lại.
+pipeline {
+  agent any                  // Jenkins chạy trên Windows: dùng bước `bat`
+  environment {
+    PYTHONUTF8           = '1'       // tiếng Việt trong commit/log không bị lỗi mã hoá
+    PYTHON               = 'python'  // hoặc 'py -3', hoặc đường dẫn đầy đủ: C:\\Python312\\python.exe
+    CI_CHECKER_REPO      = 'http://gitea.local:3000/devops/ci-checker.git'
+    JIRA_URL             = 'http://jira.local:8080'
+    GITEA_URL            = 'http://gitea.local:3000'
+    LLM_BASE_URL         = 'http://litellm.local:4000/v1'
+    LLM_MODEL            = 'qwen3.6-27b'
+    CI_PROJECT_KEYS      = 'ABC'       // các project key Jira hợp lệ, phân tách bằng dấu phẩy
+    CI_STRICT            = 'false'     // 'true' => commit thiếu mã issue làm FAIL build
+    CI_AI_REVIEW         = 'false'     // 'true' => LLM review diff và bình luận vào Jira
+  }
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Jira check') {
+      steps {
+        dir('.ci-checker') {
+          git url: env.CI_CHECKER_REPO, credentialsId: 'gitea-cred', branch: 'main'
+        }
+        withCredentials([
+          usernamePassword(credentialsId: 'jira-bot', usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_PASSWORD'),
+          string(credentialsId: 'gitea-token', variable: 'GITEA_TOKEN'),
+          string(credentialsId: 'litellm-key', variable: 'LLM_API_KEY'),
+        ]) {
+          script {
+            // Chạy ở thư mục gốc workspace để đọc lịch sử commit của repo dự án
+            def rc = bat(returnStatus: true, script: '@chcp 65001 >nul & %PYTHON% .ci-checker\\ci_check.py')
+            archiveArtifacts artifacts: 'ci-jira-report.md', allowEmptyArchive: true
+            if (rc == 1)      { error('Commit vi phạm quy ước Jira (xem ci-jira-report.md)') }
+            else if (rc == 3) { unstable('Có cảnh báo Jira (xem ci-jira-report.md)') }
+            else if (rc != 0) { unstable("ci_check.py lỗi, mã thoát ${rc}") }
+          }
+        }
+      }
+    }
+
+    // stage('Build') { ... }   // các stage build/test hiện có
+  }
+}

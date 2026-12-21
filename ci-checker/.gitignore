@@ -1,0 +1,4 @@
+.env
+user_map.json
+__pycache__/
+ci-jira-report.md
