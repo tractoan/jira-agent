@@ -505,6 +505,7 @@ Màn hình chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác h
   - *Nhắc nhở nhiệm vụ quan trọng*: chọn nhiệm vụ có sẵn hoặc nhập việc mới không có trên Jira, chọn lặp lại, ngày, giờ. Có Xong / Tắt / Xoá.
   - *Tự cập nhật nhiệm vụ quan trọng*: nhập project hoặc value stream, chu kỳ, điều kiện JQL thêm. Có Chạy ngay / Tắt / Xoá.
 - **Scrum**: lịch sprint, value stream và PM, kết nối Confluence.
+- **In / Lưu PDF** (tab Nhiệm vụ quan trọng và Scrum): bấm nút, trong hộp thoại in chọn máy in hoặc **Lưu dưới dạng PDF** (Chrome / Edge: *Save as PDF* / *Microsoft Print to PDF*). Bản in khổ A4 ngang, chỉ gồm nội dung tab, kèm người in và thời điểm; không có khung chat và các nút. Tab Nhiệm vụ quan trọng in đúng như đang hiển thị (bỏ tick "Ẩn việc đã xong" để in cả việc đã xong).
 - Đăng nhập bằng `WEB_PASSWORD` trong `.env`. Mỗi trình duyệt có ngữ cảnh hội thoại riêng; bấm "Cuộc mới" để xoá ngữ cảnh.
 - Dùng được trên điện thoại.
 

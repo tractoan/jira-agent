@@ -198,6 +198,33 @@
   .aform .vsbox { display: flex; gap: 10px; flex-wrap: wrap; color: var(--ink); }
   .aform .vsbox label { display: flex; gap: 4px; align-items: center; color: var(--ink); font-size: 14px; }
   .aform .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .print-head { display: none; }
+  /* ---------- Bản in / Lưu PDF (nút "In / Lưu PDF" trên tab Nhiệm vụ quan trọng, Scrum) ---------- */
+  @page { size: A4 landscape; margin: 12mm; }
+  @media print {
+    :root { --bg: #fff; --panel: #fff; --ink: #111; --muted: #555; --line: #ccc; --accent: #1d43a8;
+      --warn: #8a3d00; --warn-bg: #fff1e0; --bad: #a11a12; --bad-bg: #fde3e0; --ok: #156038; --ok-bg: #e2f4ea; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body, #app, main, #side, #side > .view, #important, #scrum { height: auto !important; overflow: visible !important; display: block !important; }
+    body { background: #fff; font-size: 12px; }
+    #side { container-type: normal; }
+    header, #view-chat, #splitter, #login, button, .hint, .noprint, #impInfo { display: none !important; }
+    #side > .view:not(.printing) { display: none !important; }
+    #important, #scrum { padding: 0 !important; }
+    .print-head { display: block; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid #111; }
+    .print-head h1 { font-size: 18px; margin: 0; } .print-head div { color: #555; font-size: 11px; }
+    .imp-head h2 { display: none; }
+    .stats { gap: 6px; margin-bottom: 10px; } .stat { min-width: 0; flex: 1; padding: 6px 10px; border-color: #bbb; }
+    .stat b { font-size: 16px; }
+    table.mon, .card table { font-size: 11px; page-break-inside: auto; }
+    table.mon tr, .card tr { page-break-inside: avoid; }
+    table.mon .muted, table.mon .note, .card td .muted { font-size: 10px; }
+    table.mon thead, .card thead { display: table-header-group; }
+    table.mon th:last-child, table.mon td:last-child { display: none; }      /* cột nút thao tác */
+    .card { border-color: #bbb; break-inside: avoid; padding: 8px 10px; margin-bottom: 10px; }
+    a.key, a { color: #111; text-decoration: none; }
+    .flag { border: 1px solid currentColor; }
+  }
 </style>
 </head>
 <body>
@@ -245,9 +272,11 @@
     <div id="side">
     <section class="view hidden" id="view-important">
       <div id="important">
+        <div class="print-head"></div>
         <div class="imp-head"><h2>Nhiệm vụ quan trọng</h2>
           <button class="primary" id="impRefresh">Cập nhật từ Jira</button>
-          <label class="muted"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
+          <button data-print="important" title="Mở hộp thoại in; chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button>
+          <label class="muted noprint"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
           <span class="muted" id="impInfo"></span></div>
         <div class="stats" id="impStats"></div>
         <div id="impBody" class="muted">Đang tải…</div>
@@ -281,12 +310,14 @@
     </section>
     <section class="view hidden" id="view-scrum">
       <div id="scrum">
+        <div class="print-head"></div>
+        <div class="noprint" style="display:flex;justify-content:flex-end"><button data-print="scrum" title="Mở hộp thoại in; chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button></div>
         <div class="card"><h3>Lịch sprint <button class="primary" id="calSync">Đồng bộ từ Confluence</button><span class="muted" id="calInfo"></span></h3>
           <div id="calBody" class="muted">Đang tải…</div></div>
         <div class="card"><h3>Value stream & PM</h3><div id="vsBody" class="muted"></div>
           <div class="hint">Khai báo bằng chat, ví dụ: <i>"PM của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
         <div class="hint">Lịch nhắc theo mốc sprint nằm ở tab <a href="#" data-goto="auto">Tự động hoá</a>.</div>
-        <div class="card"><h3>Kết nối Confluence</h3>
+        <div class="card noprint"><h3>Kết nối Confluence</h3>
           <div class="cfform"><input id="cfPage" placeholder="Link trang lịch sprint"><input id="cfUser" placeholder="Tài khoản">
             <input id="cfPass" type="password" placeholder="Mật khẩu (để trống = giữ nguyên)"><button id="cfSave">Lưu</button></div>
           <div class="hint">Lưu thẳng vào <code>.env</code> trên máy chạy trợ lý, không gửi qua LLM. Trong khung chat cũng dùng được lệnh <code>/confluence</code>.</div>
@@ -380,6 +411,30 @@ async function init() {
   if (!me.need_password) { await api("/api/login", {}); return start(); }
   showLogin();
 }
+
+/* ---------- In / Lưu PDF: bản in chỉ gồm tab đang chọn, kèm tiêu đề, người in, thời điểm ---------- */
+const PRINT_TITLE = {important: "Nhiệm vụ quan trọng", scrum: "Scrum: lịch sprint và value stream"};
+async function printView(v) {
+  if (v === "important") await loadImportant();
+  if (v === "scrum") await loadScrum();
+  const view = $("#view-" + v), pf = me.profile || {}, now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const when = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  let extra = "";
+  if (v === "important" && IMP) {
+    extra = $("#impOpen").checked ? " · không gồm việc đã xong" : " · gồm cả việc đã xong";
+    if (IMP.refreshed_at) extra += " · dữ liệu Jira lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16);
+  }
+  view.querySelector(".print-head").innerHTML = `<h1>${esc(PRINT_TITLE[v])}</h1><div>${esc([pf.display_name, pf.role_label].filter(Boolean).join(" · "))}` +
+    ` · In lúc ${when}${esc(extra)}</div>`;
+  const old = document.title;
+  document.title = `${PRINT_TITLE[v].split(":")[0]} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;   // tên file PDF gợi ý
+  view.classList.add("printing");
+  const done = () => { view.classList.remove("printing"); document.title = old; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+document.querySelectorAll("[data-print]").forEach(b => b.onclick = () => printView(b.dataset.print));
 
 function showProfile() {
   const pf = me.profile || {};

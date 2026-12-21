@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.18 | Nút **In / Lưu PDF** trên tab Nhiệm vụ quan trọng và tab Scrum: bản in riêng (`@media print`, A4 ngang) chỉ gồm tab đó, kèm tiêu đề, người in, thời điểm (và lúc lấy dữ liệu Jira); ẩn khung chat, nút, form, cột thao tác; giữ màu cờ; lưu PDF bằng hộp thoại in của trình duyệt (không thêm thư viện) |
 | 1.17 | **Nhắc nhở nhiệm vụ quan trọng**: gắn lịch nhắc (một lần / hằng ngày / ngày làm việc / hằng tuần / mỗi N phút) cho việc ngoài Jira hoặc issue trong danh sách; tới giờ nhắn riêng Mattermost (nếu bật), hiện ở thanh **Đến giờ nhắc** trên khung chat (Xong / Để sau) và thông báo trình duyệt, lặp tới khi Xong; máy tắt thì nhắc bù một lần; tham số `remind_at` / `repeat` / `every_minutes` cho `important_add`, công cụ `important_remind`; phần Nhắc nhở trên tab Tự động hoá (form thêm, Tắt / Xoá); 55 công cụ |
 | 1.16 | Giao diện chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác ở nửa phải, thanh kéo giữa đổi kích thước (chuột / chạm / phím ← →, nhấp đúp để chia đôi, nhớ trong `localStorage`); nửa phải hẹp thì bảng hiện dạng thẻ (container query); điện thoại vẫn chuyển tab như cũ. Tab **Tự động hoá** gom lịch nhắc theo sprint (chuyển từ tab Scrum) và quy tắc tự cập nhật nhiệm vụ quan trọng, có form thêm và nút xoá; thêm / xoá lịch nhắc qua `prepare` → xem trước → Đồng ý |
 | 1.15 | Tab **Nhiệm vụ quan trọng**: danh sách cá nhân (`important.json`), thêm / bỏ qua chat (`important_add`, `important_remove`, `important_list`); quy tắc tự cập nhật theo chu kỳ phút (`important_watch`: project / value stream / sản phẩm / JQL, vd "project VS1 10 phút 1 lần"), chạy nền trong `web.py` và `--run-schedules`; `important_refresh`; cờ quá hạn / sắp đến hạn / chưa giao / vừa đổi trạng thái; `IMPORTANT_REFRESH_MINUTES`; 54 công cụ |
@@ -286,6 +287,7 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 - Mỗi trình duyệt có một phiên riêng với agent và lịch sử riêng; phiên hết hạn sau 12 giờ.
 - **Trò chuyện** luôn ở nửa trái; nửa phải là một trong các tab **Nhiệm vụ quan trọng** (mục 6.8), **Tự động hoá** (mục 8A.6), **Giám sát** (số liệu tổng hợp, cờ cảnh báo, nút "Hỏi trợ lý" trên từng dòng) và **Scrum**; kéo thanh giữa để đổi kích thước (mục 8A.7).
 - Giao diện co giãn theo màn hình điện thoại và hỗ trợ chế độ tối.
+- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Scrum): tải lại dữ liệu, điền khối tiêu đề in (tên tab, người dùng, vai trò, thời điểm in, lúc lấy dữ liệu Jira, có gồm việc đã xong không), đánh dấu tab bằng lớp `printing`, đặt `document.title` thành tên file gợi ý rồi gọi `window.print()`; `afterprint` trả lại như cũ. CSS in: `@page A4 landscape`, ép bảng màu sáng, bỏ chiều cao cố định / cuộn để in nhiều trang, lặp hàng tiêu đề bảng, không cắt ngang một dòng. Không tạo PDF phía máy chủ vì chỉ dùng thư viện chuẩn
 - Mặc định `WEB_HOST=127.0.0.1`, chỉ máy local truy cập được.
 
 ### 4.5 Chế độ CLI
