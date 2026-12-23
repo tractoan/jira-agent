@@ -200,36 +200,6 @@
   .aform .vsbox { display: flex; gap: 10px; flex-wrap: wrap; color: var(--ink); }
   .aform .vsbox label { display: flex; gap: 4px; align-items: center; color: var(--ink); font-size: 14px; }
   .aform .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .print-head { display: none; }
-  /* ---------- Bản in / Lưu PDF (nút "In / Lưu PDF" trên tab Nhiệm vụ quan trọng, Scrum) ---------- */
-  @page { size: A4 landscape; margin: 12mm; }
-  @media print {
-    :root { --bg: #fff; --panel: #fff; --ink: #111; --muted: #555; --line: #ccc; --accent: #1d43a8;
-      --warn: #8a3d00; --warn-bg: #fff1e0; --bad: #a11a12; --bad-bg: #fde3e0; --ok: #156038; --ok-bg: #e2f4ea; }
-    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    html, body, #app, main, #side, #side > .view, #important, #scrum, #monitor { height: auto !important; overflow: visible !important; display: block !important; }
-    body { background: #fff; font-size: 12px; }
-    #side { container-type: normal; }
-    header, #view-chat, #splitter, #login, button:not(.person), .hint, .noprint, #impInfo,
-    #monitor .mon-head, #filters, #scope, tr.actrow { display: none !important; }
-    .people { grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 10px; }
-    .person { padding: 4px 8px; border-color: #bbb; } .person .nm { font-size: 11px; } .person .st { font-size: 10px; }
-    #side > .view:not(.printing) { display: none !important; }
-    #important, #scrum, #monitor { padding: 0 !important; }
-    .print-head { display: block; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid #111; }
-    .print-head h1 { font-size: 18px; margin: 0; } .print-head div { color: #555; font-size: 11px; }
-    .imp-head h2 { display: none; }
-    .stats { gap: 6px; margin-bottom: 10px; } .stat { min-width: 0; flex: 1; padding: 6px 10px; border-color: #bbb; }
-    .stat b { font-size: 16px; }
-    table.mon, .card table { font-size: 11px; page-break-inside: auto; }
-    table.mon tr, .card tr { page-break-inside: avoid; }
-    table.mon .muted, table.mon .note, .card td .muted { font-size: 10px; }
-    table.mon thead, .card thead { display: table-header-group; }
-    table.mon th:last-child, table.mon td:last-child { display: none; }      /* cột nút thao tác */
-    .card { border-color: #bbb; break-inside: avoid; padding: 8px 10px; margin-bottom: 10px; }
-    a.key, a { color: #111; text-decoration: none; }
-    .flag { border: 1px solid currentColor; }
-  }
 </style>
 </head>
 <body>
@@ -277,11 +247,10 @@
     <div id="side">
     <section class="view hidden" id="view-important">
       <div id="important">
-        <div class="print-head"></div>
         <div class="imp-head"><h2>Nhiệm vụ quan trọng</h2>
           <button class="primary" id="impRefresh">Cập nhật từ Jira</button>
-          <button data-print="important" title="Mở hộp thoại in; chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button>
-          <label class="muted noprint"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
+          <button data-pdf="important" title="Tải file PDF đúng danh sách đang hiển thị">⬇ Tải PDF</button>
+          <label class="muted"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
           <span class="muted" id="impInfo"></span></div>
         <div class="stats" id="impStats"></div>
         <div id="impBody" class="muted">Đang tải…</div>
@@ -315,14 +284,13 @@
     </section>
     <section class="view hidden" id="view-scrum">
       <div id="scrum">
-        <div class="print-head"></div>
-        <div class="noprint" style="display:flex;justify-content:flex-end"><button data-print="scrum" title="Mở hộp thoại in; chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button></div>
+        <div style="display:flex;justify-content:flex-end"><button data-pdf="scrum" title="Tải file PDF lịch sprint và value stream">⬇ Tải PDF</button></div>
         <div class="card"><h3>Lịch sprint <button class="primary" id="calSync">Đồng bộ từ Confluence</button><span class="muted" id="calInfo"></span></h3>
           <div id="calBody" class="muted">Đang tải…</div></div>
         <div class="card"><h3>Value stream & PM</h3><div id="vsBody" class="muted"></div>
           <div class="hint">Khai báo bằng chat, ví dụ: <i>"PM của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
         <div class="hint">Lịch nhắc theo mốc sprint nằm ở tab <a href="#" data-goto="auto">Tự động hoá</a>.</div>
-        <div class="card noprint"><h3>Kết nối Confluence</h3>
+        <div class="card"><h3>Kết nối Confluence</h3>
           <div class="cfform"><input id="cfPage" placeholder="Link trang lịch sprint"><input id="cfUser" placeholder="Tài khoản">
             <input id="cfPass" type="password" placeholder="Mật khẩu (để trống = giữ nguyên)"><button id="cfSave">Lưu</button></div>
           <div class="hint">Lưu thẳng vào <code>.env</code> trên máy chạy trợ lý, không gửi qua LLM. Trong khung chat cũng dùng được lệnh <code>/confluence</code>.</div>
@@ -331,12 +299,11 @@
     </section>
     <section class="view hidden" id="view-monitor">
       <div id="monitor">
-        <div class="print-head"></div>
         <div class="mon-head">
           <h2>Giám sát tiến độ</h2>
           <button class="primary" id="refreshBtn">Làm mới</button>
           <button id="syncBtn" title="Lấy lại project, thành viên, nhóm từ Jira">Đồng bộ danh bạ</button>
-          <button data-print="monitor" title="In bảng đang hiển thị (theo bộ lọc); chọn 'Lưu dưới dạng PDF' để lưu file">In / Lưu PDF</button>
+          <button data-pdf="monitor" title="Tải file PDF bảng đang hiển thị (theo bộ lọc)">⬇ Tải PDF</button>
           <span class="muted" id="monInfo"></span>
           <span class="muted" id="dirInfo" style="width:100%"></span>
         </div>
@@ -376,7 +343,7 @@ function inline(s) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
-    .replace(/\[([^\]]+)\]\((\/print\/[0-9a-f-]+)\)/g, '<a class="print-link" href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]]+)\]\((\/export\/[0-9a-f-]+\.pdf)\)/g, '<a class="print-link" href="$2">$1</a>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
 }
@@ -420,36 +387,62 @@ async function init() {
   showLogin();
 }
 
-/* ---------- In / Lưu PDF: bản in chỉ gồm tab đang chọn, kèm tiêu đề, người in, thời điểm ---------- */
-const PRINT_TITLE = {important: "Nhiệm vụ quan trọng", scrum: "Scrum: lịch sprint và value stream", monitor: "Giám sát tiến độ"};
-async function printView(v) {
-  if (v === "important") await loadImportant();
-  if (v === "scrum") await loadScrum();
-  if (v === "monitor" && !REPORT) await loadReport();
-  const view = $("#view-" + v), pf = me.profile || {}, now = new Date();
-  const pad = n => String(n).padStart(2, "0");
-  const when = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  let extra = "";
-  if (v === "important" && IMP) {
-    extra = $("#impOpen").checked ? " · không gồm việc đã xong" : " · gồm cả việc đã xong";
-    if (IMP.refreshed_at) extra += " · dữ liệu Jira lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16);
+/* ---------- Tải PDF: giao diện gửi đúng bảng đang hiển thị, máy chủ tạo file PDF (reportlab) ---------- */
+let SCRUM = null;
+const isoDay = t => t ? t.replace("T", " ").slice(0, 16) : "";
+function pdfReport(v) {
+  if (v === "important") {
+    const all = (IMP && IMP.items) || [], hide = $("#impOpen").checked, items = all.filter(i => !(hide && i.done));
+    const open = all.filter(i => !i.done), cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
+    return {title: "Nhiệm vụ quan trọng", subtitle: hide ? "Chỉ việc chưa xong" : "Gồm cả việc đã xong",
+      summary: [["Đang mở", open.length], ["Đến giờ nhắc", cnt(/ĐẾN GIỜ NHẮC/)], ["Quá hạn", cnt(/QUÁ HẠN/)], ["Sắp đến hạn", cnt(/Sắp đến hạn/)],
+                ["Chưa giao", cnt(/CHƯA GIAO/)], ["Đã xong", all.length - open.length]],
+      source: "Nhiệm vụ quan trọng" + (IMP && IMP.refreshed_at ? " · dữ liệu Jira lúc " + isoDay(IMP.refreshed_at) : ""),
+      sections: [{columns: ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn / nhắc", "Cảnh báo", "Ghi chú"], flags_col: 6,
+        rows: items.map(i => [String(i.id), (i.key ? i.key + " " : "") + (i.summary || i.text || ""), i.assignee || "",
+          i.key ? (i.status || "") : (i.done ? "Xong" : "Đang mở"), i.duedate || "",
+          [i.manual ? "thêm tay" : "", ...i.sources.map(r => "quy tắc " + r), i.remind ? "⏰ " + i.remind.desc : ""].filter(Boolean).join(", "),
+          i.flags, i.note || ""])}]};
   }
-  if (v === "monitor" && REPORT) {     // in đúng bảng đang lọc
+  if (v === "monitor") {
+    const all = (REPORT && REPORT.issues) || [], items = monFiltered();
+    const count = re => items.filter(i => i.flags.some(f => re.test(f))).length;
     const f = [FILTER.project && "project " + FILTER.project, FILTER.person && "người " + ($("#fPerson").selectedOptions[0] || {}).textContent,
                FILTER.sprint && "sprint " + ($("#fSprint").selectedOptions[0] || {}).textContent, FILTER.flag && "chỉ việc có cảnh báo"].filter(Boolean);
-    extra = [REPORT.scope && "Phạm vi: " + REPORT.scope, f.length && "Lọc: " + f.join(", "), $("#fCount").textContent,
-             REPORT.checked_at && "đối chiếu lúc " + REPORT.checked_at.replace("T", " ").slice(0, 16)].filter(Boolean).map(x => " · " + x).join("");
+    return {title: "Giám sát tiến độ", subtitle: [REPORT && REPORT.scope && "Phạm vi: " + REPORT.scope, f.length && "Lọc: " + f.join(", "),
+                                                   items.length !== all.length && `${items.length}/${all.length} việc`].filter(Boolean).join(" · "),
+      summary: [["Việc", items.length], ["Có cảnh báo", items.filter(i => i.flags.length).length], ["Quá hạn", count(/QUÁ HẠN/)],
+                ["Đứng yên / chưa code", count(/Không có commit|chưa có commit/)], ["Merge chưa Done", count(/PR đã merge/)], ["Chưa giao", count(/CHƯA GIAO/)]],
+      note: REPORT && REPORT.note, source: "Jira + Gitea" + (REPORT && REPORT.checked_at ? " · đối chiếu lúc " + isoDay(REPORT.checked_at) : "") + (REPORT && REPORT.jql ? " · JQL: " + REPORT.jql : ""),
+      sections: [{columns: ["Mã", "Tiêu đề", "Người làm", "Trạng thái", "Hạn", "Sprint", "Commit", "PR", "Cảnh báo"], key_col: 0, flags_col: 8,
+        rows: items.map(i => [i.key, i.summary, i.assignee_name || i.assignee || "(chưa giao)", [i.status, i.priority].filter(Boolean).join(" · "),
+          i.duedate || "", i.sprint ? i.sprint.name : "", i.commit_count + (i.days_since_last_commit != null ? ` · ${i.days_since_last_commit} ngày trước` : ""),
+          i.pulls.map(p => `#${p.number} ${p.state}`).join(", "), i.flags])}]};
   }
-  view.querySelector(".print-head").innerHTML = `<h1>${esc(PRINT_TITLE[v])}</h1><div>${esc([pf.display_name, pf.role_label].filter(Boolean).join(" · "))}` +
-    ` · In lúc ${when}${esc(extra)}</div>`;
-  const old = document.title;
-  document.title = `${PRINT_TITLE[v].split(":")[0]} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;   // tên file PDF gợi ý
-  view.classList.add("printing");
-  const done = () => { view.classList.remove("printing"); document.title = old; window.removeEventListener("afterprint", done); };
-  window.addEventListener("afterprint", done);
-  window.print();
+  if (v === "scrum") {
+    const c = (SCRUM && SCRUM.calendar) || {}, vs = (SCRUM && SCRUM.vs) || [], sp = c.sprints || [];
+    return {title: "Lịch sprint và value stream", subtitle: [c.current && "Sprint hiện tại: " + c.current.name, c.source && "Nguồn: " + c.source].filter(Boolean).join(" · "),
+      summary: [["Sprint trong lịch", sp.length], ["Đang chạy", c.current ? c.current.name : "—"],
+                ["Ngày còn lại", c.current && c.current.days_left != null ? c.current.days_left : "—"], ["Value stream", vs.length]],
+      note: (c.warnings || []).join(" · "), source: "Lịch sprint" + (c.synced_at ? " · đồng bộ " + isoDay(c.synced_at) : ""),
+      sections: [{heading: "Lịch sprint", columns: ["PI", "Iteration", "Sprint", "Bắt đầu", "Kết thúc", "Trạng thái"],
+                  rows: sp.map(x => ["PI" + x.pi, "Iteration " + x.iteration, x.name, x.start, x.end, x.status])},
+                 {heading: "Value stream và PM", columns: ["VS", "Mã", "PM", "Project", "Kênh"],
+                  rows: vs.map(x => [x.name, x.code || "", x.pms.join(", ") || "—", (x.projects || []).join(", "), x.channel || ""])}]};
+  }
 }
-document.querySelectorAll("[data-print]").forEach(b => b.onclick = () => printView(b.dataset.print));
+async function downloadPdf(v, btn) {
+  btn.disabled = true; const t = btn.textContent; btn.textContent = "Đang tạo PDF…";
+  try {
+    if (v === "important") await loadImportant();
+    if (v === "scrum") await loadScrum();
+    if (v === "monitor" && !REPORT) await loadReport();
+    const r = await api("/api/pdf", {report: pdfReport(v)});
+    location.href = r.url;      // máy chủ trả "attachment" kèm tên file -> trình duyệt tải về, trang không đổi
+  } catch (e) { if (e.message !== "401") alert("Không tạo được PDF: " + e.message); }
+  finally { btn.disabled = false; btn.textContent = t; }
+}
+document.querySelectorAll("[data-pdf]").forEach(b => b.onclick = () => downloadPdf(b.dataset.pdf, b));
 
 function showProfile() {
   const pf = me.profile || {};
@@ -680,13 +673,16 @@ async function loadReport() {
     if (e.message !== "401") { $("#monInfo").textContent = ""; $("#monBody").innerHTML = `<p class="err">Lỗi: ${esc(e.message)}</p>`; }
   } finally { $("#refreshBtn").disabled = false; }
 }
-function renderTable() {
-  const all = (REPORT && REPORT.issues) || [];
-  document.querySelectorAll(".person").forEach(b => b.classList.toggle("on", b.dataset.user === FILTER.person));
-  const items = all.filter(i => (!FILTER.project || i.project === FILTER.project)
+function monFiltered() {
+  return ((REPORT && REPORT.issues) || []).filter(i => (!FILTER.project || i.project === FILTER.project)
     && (!FILTER.person || (FILTER.person === "__none__" ? !i.assignee : i.assignee === FILTER.person))
     && (!FILTER.flag || i.flags.length)
     && (!FILTER.sprint || (FILTER.sprint === "__none__" ? !i.sprint : i.sprint && String(i.sprint.id) === FILTER.sprint)));
+}
+function renderTable() {
+  const all = (REPORT && REPORT.issues) || [];
+  document.querySelectorAll(".person").forEach(b => b.classList.toggle("on", b.dataset.user === FILTER.person));
+  const items = monFiltered();
   $("#fCount").textContent = items.length === all.length ? "" : `${items.length}/${all.length} việc`;
   if (!all.length) { $("#monBody").innerHTML = `<p class="muted">${esc((REPORT && REPORT.note) || "Không có việc nào đang mở trong phạm vi.")}</p>`; return; }
   if (!items.length) { $("#monBody").innerHTML = `<p class="muted">Không có việc nào khớp bộ lọc.</p>`; return; }
@@ -1082,6 +1078,7 @@ $("#watchNew").onclick = () => {
 /* ---------- Tab Scrum ---------- */
 async function loadScrum() {
   let d; try { d = await api("/api/scrum"); } catch (e) { $("#calBody").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  SCRUM = d;
   const c = d.calendar || {};
   $("#calInfo").textContent = [c.source, c.synced_at && "đồng bộ " + c.synced_at.replace("T", " "), c.method && "(" + c.method + ")"].filter(Boolean).join(" · ");
   $("#calBody").innerHTML = (c.warnings || []).map(w => `<div class="err">⚠ ${esc(w)}</div>`).join("") + ((c.sprints || []).length ?

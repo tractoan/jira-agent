@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -215,16 +216,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "Chưa đăng nhập"}, 401)
         if self.path == "/api/poll":
             return self._json(s.snapshot())
-        if self.path.startswith("/print/"):          # bản in do export_pdf tạo (chat)
+        if self.path.startswith("/export/"):         # file PDF do export_pdf / nút "Tải PDF" tạo
             import exports
-            from urllib.parse import urlparse, parse_qs
-            u = urlparse(self.path)
-            r = exports.load(u.path.rsplit("/", 1)[-1])
-            if not r:
-                return self._json({"error": "Không có bản in này (đã quá 30 ngày hoặc sai mã)"}, 404)
-            body = exports.render(r, auto=(parse_qs(u.query).get("auto") or [""])[0] == "1").encode("utf-8")
+            rid = re.sub(r"\.pdf$", "", self.path.split("?")[0].rsplit("/", 1)[-1])
+            p, r = exports.pdf_path(rid), exports.load(rid)
+            if not p or not r:
+                return self._json({"error": "Không có file PDF này (đã quá 30 ngày hoặc sai mã)"}, 404)
+            body = p.read_bytes()
+            name = exports.filename(r)
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -436,6 +438,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"error": str(e)}, 502)
             return self._json({"error": "op không hợp lệ"}, 400)
+        if self.path == "/api/pdf":                  # nút "Tải PDF" trên các tab: giao diện gửi đúng bảng đang hiển thị
+            import exports
+            try:
+                rid = exports.save({**(data.get("report") or {}), "by": __import__("tools")._report_by()})
+                return self._json({"url": exports.url(rid), "id": rid})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
         if self.path == "/api/notes/done":
             import notes
             try:

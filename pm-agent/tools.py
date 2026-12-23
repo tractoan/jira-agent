@@ -1757,19 +1757,24 @@ def _issue_group(i: dict, group_by: str | None) -> str | None:
             "type": lambda: i.get("type")}.get(group_by or "", lambda: None)()
 
 
+def _report_by() -> str:
+    """Dòng 'người tạo' trên PDF: tên hiển thị · vai trò."""
+    prof = roles.profile()
+    return " · ".join(x for x in [prof.get("display_name") or prof.get("username"), prof.get("role_label")] if x)
+
+
 def export_pdf(report: str = "issues", title: str | None = None, project: str | None = None, product: str | None = None,
                team: str | None = None, assignee=None, sprint: str | None = None, jql: str | None = None,
                status: str = "open", group_by: str | None = None, max_issues: int = 300,
                columns=None, rows=None, summary=None, note: str | None = None) -> dict:
-    """Tạo bản in (mở /print/<id>, chọn Lưu dưới dạng PDF). report: issues | monitor | important | sprint | table."""
+    """Tạo FILE PDF (tải tại /export/<id>.pdf). report: issues | monitor | important | sprint | table."""
     import exports
     kind = (report or "issues").lower()
     group_by = (group_by or "").lower() or None
     if group_by and group_by != "none" and group_by not in _GROUPS:
         raise ResolveError({"error": f"group_by phải là một trong: none, {', '.join(_GROUPS)}"})
-    today, prof = date.today().isoformat(), roles.profile()
-    by = " · ".join(x for x in [prof.get("display_name") or prof.get("username"), prof.get("role_label")] if x)
-    r = {"by": by, "sections": []}
+    today = date.today().isoformat()
+    r = {"by": _report_by(), "sections": []}
     gtitle = lambda g: (f"{_GROUPS[group_by]}: {g}" if g else None)
 
     if kind in ("issues", "monitor"):
@@ -1880,10 +1885,9 @@ def export_pdf(report: str = "issues", title: str | None = None, project: str | 
         r["note"] = (r.get("note") + " · " if r.get("note") else "") + note
     rid = exports.save(r)
     count = sum(len(s["rows"]) for s in r["sections"])
-    return {"print_url": exports.url(rid), "title": r["title"], "rows": count,
+    return {"download_url": exports.url(rid), "title": r["title"], "rows": count,
             "groups": len(r["sections"]) if group_by and group_by != "none" else None,
-            "note": "Link mở bản in sẵn sàng; người dùng bấm 'In / Lưu PDF' rồi chọn 'Lưu dưới dạng PDF'. "
-                    "Đưa link dạng [Mở bản in / Lưu PDF](print_url) vào câu trả lời."}
+            "note": "File PDF đã tạo. Đưa link dạng [📄 Tải PDF](download_url) vào câu trả lời."}
 
 
 # ======================= Bảng công cụ =======================
@@ -2051,7 +2055,7 @@ TOOLS = {
     },
     "export_pdf": {
         "fn": export_pdf, "write": False,
-        "desc": "IN / XUẤT PDF: tạo bản in (A4 ngang) và trả link print_url để người dùng mở rồi 'Lưu dưới dạng PDF'. "
+        "desc": "XUẤT / IN PDF: tạo FILE PDF (A4 ngang) và trả download_url để người dùng tải về. "
                 "report: issues (danh sách việc Jira theo project / VS / sản phẩm / nhóm / người / sprint / JQL; mặc định việc chưa xong), "
                 "monitor (kèm cờ Gitea: chưa code, đứng yên, PR...), important (nhiệm vụ quan trọng), sprint (báo cáo sprint, nhóm theo người), "
                 "table (bảng tự soạn từ dữ liệu ĐÃ lấy bằng công cụ khác: columns + rows 'ô 1 | ô 2'). Vd 'in pdf các nhiệm vụ còn tồn tại "

@@ -385,15 +385,16 @@ Quyền: `manage_schedule` / `manage_vs` là cho phép với sm và pm, cảnh b
 
 ## Cài thư viện khi máy không có Internet
 
-Gói ngoài duy nhất là `requests` (kéo theo `urllib3`, `idna`, `certifi`, `charset_normalizer`).
+Gói ngoài: `requests` (kéo theo `urllib3`, `idna`, `certifi`, `charset_normalizer`) và `reportlab` để tạo file PDF (kéo theo `pillow`). `pillow` có bản riêng cho từng phiên bản Python, nên cần biết **phiên bản Python của máy cần cài** (`py --version` trên máy đó).
 
-1. Trên **máy có Internet**, chạy `tai-thu-vien-py39.bat`. Script tải bản **thuần Python (`py3-none-any`)** tương thích **Python 3.9** vào thư mục `wheels\`. Python trên máy tải là bản nào cũng được. Bản none-any cài được trên mọi máy (Windows 32/64-bit, Linux), nên một thư mục `wheels\` dùng chung cho cả máy local lẫn server Jenkins.
+1. Trên **máy có Internet**, chạy `tai-thu-vien-py39.bat <phiên bản>`, vd `tai-thu-vien-py39.bat 3.11` (bỏ trống = 3.9). Script tải thư viện cho Windows 64-bit, đúng phiên bản Python đó, vào thư mục `wheels\`. Python trên máy tải là bản nào cũng được.
 2. Chép **cả thư mục** (kèm `wheels\`) sang máy cần cài.
-3. Trên máy đó, chạy `cai-offline.bat`. Script cài từ `wheels\` và in ra phiên bản Python, `requests` khi thành công.
+3. Trên máy đó, chạy `cai-offline.bat`. Script cài từ `wheels\`, in phiên bản Python, `requests`, `reportlab`, và kiểm tra font tiếng Việt để tạo PDF.
 
 Ghi chú:
 - Máy tải sau proxy công ty: chạy `set HTTPS_PROXY=http://proxy:cổng` trước khi chạy script.
-- Máy cài dùng Python khác 3.9: sửa `--python-version 3.9` cho khớp.
+- Báo lỗi khi cài: thư mục `wheels\` được tải cho phiên bản Python khác; tải lại với đúng phiên bản.
+- Giữ `reportlab` bản 4.x (`requirements.txt` ghi `<5`): reportlab 5.x khai báo hỗ trợ Python 3.9 nhưng không chạy được trên 3.9.
 
 ## Program Increment (PI)
 
@@ -505,18 +506,20 @@ Màn hình chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác h
   - *Nhắc nhở nhiệm vụ quan trọng*: chọn nhiệm vụ có sẵn hoặc nhập việc mới không có trên Jira, chọn lặp lại, ngày, giờ. Có Xong / Tắt / Xoá.
   - *Tự cập nhật nhiệm vụ quan trọng*: nhập project hoặc value stream, chu kỳ, điều kiện JQL thêm. Có Chạy ngay / Tắt / Xoá.
 - **Scrum**: lịch sprint, value stream và PM, kết nối Confluence.
-- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Giám sát và Scrum): bấm nút, trong hộp thoại in chọn máy in hoặc **Lưu dưới dạng PDF** (Chrome / Edge: *Save as PDF* / *Microsoft Print to PDF*). Bản in khổ A4 ngang, chỉ gồm nội dung tab, kèm người in và thời điểm; không có khung chat và các nút. Tab Nhiệm vụ quan trọng in đúng như đang hiển thị (bỏ tick "Ẩn việc đã xong" để in cả việc đã xong); tab Giám sát in đúng bộ lọc đang chọn.
-- **In PDF từ khung chat**: yêu cầu kèm điều kiện, trợ lý tạo bản in và trả nút **📄 Mở bản in / Lưu PDF**:
+- **Tải PDF** (tab Nhiệm vụ quan trọng, Giám sát và Scrum): bấm **⬇ Tải PDF**, máy chủ tạo file PDF (thư viện reportlab) và trình duyệt tải về ngay, không qua hộp thoại in. File gồm đúng nội dung đang hiển thị: tab Nhiệm vụ quan trọng theo tick "Ẩn việc đã xong", tab Giám sát theo bộ lọc đang chọn.
+- **Xuất PDF từ khung chat**: yêu cầu kèm điều kiện, trợ lý tạo file và trả nút **📄 Tải PDF**:
 
-  | Bạn gõ | Bản in |
+  | Bạn gõ | File PDF |
   |---|---|
-  | "In pdf các nhiệm vụ còn tồn tại thuộc project VS1" | Việc chưa xong của VS1: số liệu tổng hợp + bảng (trạng thái, người làm, ưu tiên, hạn, sprint, cảnh báo) |
-  | "… chia theo từng người" / "… theo trạng thái" | Tách thành từng nhóm |
+  | "Xuất pdf các nhiệm vụ còn tồn tại thuộc project VS1" | Việc chưa xong của VS1: ô số liệu + bảng (trạng thái, người làm, ưu tiên, hạn, sprint, cảnh báo) |
+  | "… chia theo từng người" / "… theo trạng thái" | Tách thành từng nhóm, mỗi nhóm có tiêu đề và số việc |
   | "Xuất pdf việc quá hạn của nhóm BE", "In việc của chị Lan trong sprint hiện tại" | Lọc theo nhóm / người / sprint / điều kiện |
   | "In báo cáo giám sát VS Payment" | Kèm cờ Gitea: chưa có commit, đứng yên, PR chờ review… |
   | "In báo cáo sprint 2.4", "In danh sách nhiệm vụ quan trọng" | Báo cáo sprint theo người / danh sách nhiệm vụ quan trọng |
 
-  Bản in lưu trong thư mục `exports/` 30 ngày (không đẩy lên Gitea); mở link cần đăng nhập web.
+  **Bố cục file**: A4 ngang; dải tiêu đề màu kèm phạm vi, người tạo, thời điểm; các ô số liệu (ô cần chú ý như *Quá hạn*, *Có cảnh báo* tô đỏ); bảng có hàng tiêu đề lặp lại mỗi trang, dòng xen màu, cờ cảnh báo tô đỏ / cam, trạng thái tô màu (xong: xanh lá, đang làm: xanh dương), hạn đã qua tô đỏ; chân trang ghi nguồn dữ liệu (JQL) và *Trang x / y*. Tên file không dấu, vd `Danh sach viec - project VS1 2026-12-23.pdf`.
+
+  File lưu trong thư mục `exports/` 30 ngày (không đẩy lên Gitea); tải lại link cần đăng nhập web. Font tiếng Việt lấy sẵn trên máy (Segoe UI / Arial / Tahoma trên Windows); muốn đổi font, đặt `PDF_FONT` / `PDF_FONT_BOLD` trong `.env`.
 - Đăng nhập bằng `WEB_PASSWORD` trong `.env`. Mỗi trình duyệt có ngữ cảnh hội thoại riêng; bấm "Cuộc mới" để xoá ngữ cảnh.
 - Dùng được trên điện thoại.
 
@@ -620,7 +623,7 @@ schtasks /create /tn "Bao cao Jira" /tr "C:\pm-agent\bao-cao.bat" /sc weekly /d 
 | `mattermost_client.py`, `notify.py`, `check_mattermost.py` | Kết nối Mattermost, soạn và gửi thông báo, kiểm tra cài đặt |
 | `notes.py` | Ghi chú / nhắc nhở cá nhân (`notes.json`) |
 | `important.py` | Nhiệm vụ quan trọng và quy tắc tự cập nhật (`important.json`) |
-| `exports.py` | Bản in / PDF tạo từ chat (`exports/`, trang `/print/<id>`) |
+| `exports.py` | Tạo file PDF (reportlab) từ chat và nút Tải PDF (`exports/`, tải tại `/export/<id>.pdf`) |
 | `roles.py` | Vai trò, phạm vi phụ trách, luật thao tác |
 | `directory.py`, `sync_directory.py` | Danh bạ, tự đồng bộ, khớp tên thông minh |
 | `confluence_client.py`, `sprint_calendar.py` | Đọc trang Confluence, phân tích bảng / ảnh lịch sprint (`sprint_calendar.json`) |

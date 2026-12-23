@@ -13,7 +13,7 @@ Bắt đầu nhanh (pm-agent):
 ```bat
 cd pm-agent
 copy .env.example .env      & rem điền Jira, Gitea, LiteLLM...
-pip install -r requirements.txt
+pip install -r requirements.txt   & rem requests + reportlab (tao file PDF)
 start-web.bat               & rem mở http://localhost:8000
 ```
 

@@ -14,7 +14,8 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - Máy người dùng và Jenkins chạy **Windows**; hỗ trợ **Python 3.9+**; mạng nội bộ có thể không có Internet.
 
 ## Quy ước bắt buộc
-- Chỉ dùng thư viện chuẩn + `requests`. Web là `http.server` (không framework); giao diện là một file `static/index.html`.
+- Chỉ dùng thư viện chuẩn + `requests` + `reportlab` (chỉ để tạo file PDF, import trong hàm của `exports.py`; giữ `<5` vì 5.x không chạy
+  trên Python 3.9). Web là `http.server` (không framework); giao diện là một file `static/index.html`.
 - Mọi module có `from __future__ import annotations`; không dùng cú pháp mới hơn 3.9 (match, `X | Y` ngoài annotation...).
 - Đọc / ghi file bằng UTF-8 (`.env` đọc utf-8-sig). File `.bat` dùng CRLF, chú thích không dấu, có `chcp 65001`.
 - Chuỗi hiển thị cho người dùng, mô tả công cụ, system prompt: **tiếng Việt**.
@@ -35,7 +36,8 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - `jira_client.py`, `gitea_client.py`, `mattermost_client.py`, `notify.py`, `notes.py`, `confluence_client.py`,
   `sprint_calendar.py` (lịch PI/Iteration: PI2 + Iteration 3 = Sprint 2.3), `value_streams.py`, `scheduler.py` (lịch nhắc),
   `important.py` (nhiệm vụ quan trọng, lịch nhắc cho từng việc, quy tắc tự cập nhật theo chu kỳ phút),
-  `exports.py` (bản in / PDF từ chat: `export_pdf` → `exports/<id>.json` → trang `/print/<id>`; không có thư viện PDF).
+  `exports.py` (file PDF bằng reportlab: `export_pdf` / nút Tải PDF → `exports/<id>.json` + `.pdf` → tải `/export/<id>.pdf`;
+  font tiếng Việt tự dò hoặc `PDF_FONT`).
 - `web.py` + `static/index.html`: Trò chuyện luôn ở nửa trái, các tab Nhiệm vụ quan trọng / Tự động hoá / Giám sát / Scrum ở nửa phải (thanh kéo `#splitter`; ≤ 720 px chuyển tab như cũ). `main.py`: CLI, `--report`, `--run-schedules`.
 
 ## Những điểm dễ sai
@@ -49,4 +51,4 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
 cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên cả Python 3.9 và
-3.13. Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.19).
+3.13. Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.20).

@@ -119,6 +119,11 @@ def main():
     print("Proxy hệ thống:", sysproxy or "không có",
           "| PROXY_BYPASS =", not config.USE_SYSTEM_PROXY, "| CONNECT_TIMEOUT =", config.CONNECT_TIMEOUT, "giây")
     results = {s[0]: check(*s) for s in services()}
+    import exports      # tạo file PDF: thư viện reportlab + font tiếng Việt (không cần mạng)
+    pdf = exports.check()
+    print("\n=== Tạo file PDF")
+    print(f"  {OK} reportlab {pdf['reportlab']}, font {pdf['font']}" if pdf["ok"] else f"  {BAD} {pdf['error']}")
+    results["PDF"] = pdf["ok"]
     print("\nTổng kết:", ", ".join(f"{k} {OK if v else BAD}" for k, v in results.items()))
     sys.exit(0 if all(results.values()) else 1)
 

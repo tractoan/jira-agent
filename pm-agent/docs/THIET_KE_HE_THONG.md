@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.20 | **File PDF tạo ở máy chủ** bằng thư viện **reportlab** (thay in qua trình duyệt): `exports.render_pdf` dựng A4 ngang (dải tiêu đề, ô số liệu tô màu theo mức độ, bảng lặp hàng tiêu đề, dòng xen màu, cờ đỏ / cam, trạng thái và hạn tô màu, đầu trang thu gọn từ trang 2, chân trang nguồn + "Trang x / y"); tải tại `/export/<id>.pdf` (tên file không dấu); nút **⬇ Tải PDF** trên tab Nhiệm vụ quan trọng / Giám sát / Scrum gửi đúng bảng đang hiển thị lên `POST /api/pdf`; `export_pdf` trả `download_url`; font TrueType tiếng Việt tự dò (Segoe UI / Arial / Tahoma / DejaVu…) hoặc `PDF_FONT`; `check_connections.py` và `cai-offline.bat` kiểm tra tạo PDF; `requirements.txt` thêm `reportlab>=4.1,<5`; `tai-thu-vien-py39.bat <phiên bản Python>` tải bản Windows 64-bit (pillow không có bản thuần Python) |
 | 1.19 | **In / PDF từ chat**: công cụ `export_pdf` (report = `issues` / `monitor` / `important` / `sprint` / `table`; lọc project / value stream / sản phẩm / nhóm / người / sprint / JQL / trạng thái; `group_by`), lưu `exports/<id>.json` (30 ngày), trang `/print/<id>` dựng sẵn để In / Lưu PDF; agent tự đính link nếu model quên; nút **In / Lưu PDF** trên tab Giám sát (in đúng bộ lọc đang chọn); hàm chung `_projects_of` (project hoặc value stream); 56 công cụ |
 | 1.18 | Nút **In / Lưu PDF** trên tab Nhiệm vụ quan trọng và tab Scrum: bản in riêng (`@media print`, A4 ngang) chỉ gồm tab đó, kèm tiêu đề, người in, thời điểm (và lúc lấy dữ liệu Jira); ẩn khung chat, nút, form, cột thao tác; giữ màu cờ; lưu PDF bằng hộp thoại in của trình duyệt (không thêm thư viện) |
 | 1.17 | **Nhắc nhở nhiệm vụ quan trọng**: gắn lịch nhắc (một lần / hằng ngày / ngày làm việc / hằng tuần / mỗi N phút) cho việc ngoài Jira hoặc issue trong danh sách; tới giờ nhắn riêng Mattermost (nếu bật), hiện ở thanh **Đến giờ nhắc** trên khung chat (Xong / Để sau) và thông báo trình duyệt, lặp tới khi Xong; máy tắt thì nhắc bù một lần; tham số `remind_at` / `repeat` / `every_minutes` cho `important_add`, công cụ `important_remind`; phần Nhắc nhở trên tab Tự động hoá (form thêm, Tắt / Xoá); 55 công cụ |
@@ -46,7 +47,7 @@
 
 - **Con người duyệt mọi thao tác ghi do LLM đề xuất.** Agent tương tác không ghi gì vào Jira khi chưa có xác nhận.
 - **Phần chạy tự động phải đoán trước được.** ci-checker chạy theo luật cố định; LLM chỉ viết phần nhận xét.
-- **Dùng hạ tầng sẵn có.** Không thêm database hay dịch vụ mới; chỉ cần Python và gói `requests`.
+- **Dùng hạ tầng sẵn có.** Không thêm database hay dịch vụ mới; chỉ cần Python, gói `requests` và `reportlab` (tạo file PDF).
 - **Hỏng một phần không làm sập cả hệ thống.** Jira hay LLM lỗi thì dùng dữ liệu cũ hoặc bỏ qua bước đó, kèm báo lỗi rõ ràng.
 
 **Ngoài phạm vi phiên bản này**
@@ -172,7 +173,7 @@ Các client (`jira_client.py`, `gitea_client.py`, lớp `LLM`) là thư viện c
 | `value_streams.py` | Value stream: tra mờ, chuỗi nhận diện, `SprintIndex` ghép sprint Jira theo VS + mã |
 | `scheduler.py` | Lịch nhiệm vụ: quy tắc (`schedules.json`), tính lần chạy, soạn tin, gửi, dấu đã gửi (`schedule_state.json`), khoá, vòng chạy mỗi phút |
 | `important.py` | Nhiệm vụ quan trọng: danh sách (`important.json`), quy tắc tự cập nhật, chạy quy tắc tới hạn, làm mới từ Jira, cờ cảnh báo; vòng chạy nền mỗi 30 giây |
-| `exports.py` | Bản in từ chat: lưu `exports/<id>.json`, dọn file quá 30 ngày, dựng trang HTML in (A4 ngang, thanh In / Lưu PDF) |
+| `exports.py` | File PDF (reportlab): kiểm tra / chuẩn hoá báo cáo, dò font tiếng Việt, dựng PDF, lưu `exports/<id>.json` + `.pdf`, dọn file quá 30 ngày |
 | `tools.py` | 56 công cụ cho LLM (53 nếu tắt Mattermost); logic giám sát; quy đổi tên trước khi xác nhận |
 | `agent.py` | System prompt; vòng lặp tool-calling; xác nhận thao tác ghi |
 | `web.py` + `static/index.html` | Giao diện web (thư viện chuẩn của Python, không framework) |
@@ -235,7 +236,7 @@ sequenceDiagram
 | Danh bạ local | `team_update`, `project_manage`, `member_update`, `product_add`, `product_update` | **Ghi `directory.json`**: qua `prepare` và cần xác nhận |
 | Ghi chú | `note_add`, `note_list`, `note_update` | Ghi `notes.json` (cá nhân, không cần xác nhận) |
 | Nhiệm vụ quan trọng | `important_list`, `important_add`, `important_remind`, `important_remove`, `important_watch`, `important_refresh` | Ghi `important.json` (cá nhân, không cần xác nhận); chỉ đọc Jira |
-| In / PDF | `export_pdf` | Ghi `exports/<id>.json` (bản in, chỉ đọc Jira / Gitea); không cần xác nhận |
+| In / PDF | `export_pdf` | Ghi `exports/<id>.json` + `.pdf` (file tải về, chỉ đọc Jira / Gitea); không cần xác nhận |
 | Giao diện | `ui_settings` (ẩn / hiện tab Giám sát) | Ghi `UI_SHOW_MONITOR` vào `.env` (cá nhân, không cần xác nhận) |
 | Scrum Master | `sprint_calendar`, `sprint_calendar_sync`, `vs_list`, `schedule_list`, `schedule_preview` | Đọc (đồng bộ lịch ghi `sprint_calendar.json`, giữ lịch cũ nếu lỗi) |
 | Scrum Master | `sprint_calendar_set`, `confluence_settings`, `vs_update`, `schedule_add`, `schedule_update`, `schedule_send_now` | **Ghi** (lịch, `.env`, `directory.json`, `schedules.json`, gửi tin): qua `prepare` và cần xác nhận |
@@ -282,7 +283,8 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 | `GET /api/issue/transitions?key=` | Trạng thái hiện tại, các bước chuyển theo workflow (kèm nhóm trạng thái), ngày hạn, trường ngày đang dùng |
 | `POST /api/issue/action` | Thao tác trên issue: `action` = `transition` / `dates` / `assign` / `comment`, `args`, `execute`. `execute=false` trả nội dung xem trước; `true` thì ghi. Lỗi: 400 (không quy đổi được tên, ngày sai), 403 (vi phạm luật vai trò), 502 (Jira lỗi) |
 | `POST /api/scrum/rule` | Lịch nhắc: `op` = `preview` / `send` / `toggle` / `add` (`rule`, `execute`) / `delete` (`id`, `execute`); không `execute` thì trả `preview` |
-| `GET /print/<id>` | Trang in do `export_pdf` tạo (cần đăng nhập; `?auto=1` tự mở hộp thoại in); mã sai / quá 30 ngày: 404 |
+| `GET /export/<id>.pdf` | Tải file PDF (`Content-Disposition: attachment`, tên file không dấu; cần đăng nhập); mã sai / quá 30 ngày: 404 |
+| `POST /api/pdf` | Nút Tải PDF: `report` (tiêu đề, phụ đề, ô số liệu, các bảng) do giao diện gửi đúng bảng đang hiển thị → kiểm tra / giới hạn (≤ 5000 dòng, ≤ 14 cột) → tạo file → `{url}`; báo cáo thiếu tiêu đề: 400 |
 | `GET /api/important` | Nhiệm vụ quan trọng (kèm thông tin Jira lần cập nhật gần nhất, cờ) và quy tắc tự cập nhật (lần chạy gần nhất / tới) |
 | `POST /api/important` | `op` = `remove` / `done` (việc ngoài Jira) / `refresh` (`id` quy tắc hoặc tất cả) / `rule_toggle` / `rule_delete` / `rule_add` (`rule`: project, jql, interval, name, only_open) / `remind_set` (`rule`: id hoặc text, note, date, time, repeat, every) / `remind_toggle` / `remind_off` / `ack` |
 | `POST /api/sync` | Đồng bộ danh bạ ngay |
@@ -291,8 +293,9 @@ Sau khi Jira ghi thành công, agent mới gửi thông báo Mattermost đã đ�
 - Mỗi trình duyệt có một phiên riêng với agent và lịch sử riêng; phiên hết hạn sau 12 giờ.
 - **Trò chuyện** luôn ở nửa trái; nửa phải là một trong các tab **Nhiệm vụ quan trọng** (mục 6.8), **Tự động hoá** (mục 8A.6), **Giám sát** (số liệu tổng hợp, cờ cảnh báo, nút "Hỏi trợ lý" trên từng dòng) và **Scrum**; kéo thanh giữa để đổi kích thước (mục 8A.7).
 - Giao diện co giãn theo màn hình điện thoại và hỗ trợ chế độ tối.
-- **In / PDF từ chat** ("in pdf các nhiệm vụ còn tồn tại thuộc project VS1, theo từng người"): `export_pdf` dựng báo cáo (tiêu đề, người tạo, phạm vi, ô số liệu, bảng — tách nhóm nếu có `group_by`, cột cảnh báo tô màu, dòng nguồn ghi JQL), lưu `exports/`, trả `print_url`. `Agent.ask` ghi lại mọi `print_url` của lượt; câu trả lời cuối thiếu link thì tự thêm `📄 [Mở bản in / Lưu PDF](...)`. Khung chat hiện link `/print/...` thành nút. `report=table` chỉ dùng cho dữ liệu đã lấy bằng công cụ khác (system prompt dặn không bịa số liệu); trang in ghi rõ "Do trợ lý tổng hợp".
-- **In / Lưu PDF** (tab Nhiệm vụ quan trọng, Giám sát, Scrum): tải lại dữ liệu, điền khối tiêu đề in (tên tab, người dùng, vai trò, thời điểm in, lúc lấy dữ liệu Jira, có gồm việc đã xong không), đánh dấu tab bằng lớp `printing`, đặt `document.title` thành tên file gợi ý rồi gọi `window.print()`; `afterprint` trả lại như cũ. CSS in: `@page A4 landscape`, ép bảng màu sáng, bỏ chiều cao cố định / cuộn để in nhiều trang, lặp hàng tiêu đề bảng, không cắt ngang một dòng. Không tạo PDF phía máy chủ vì chỉ dùng thư viện chuẩn
+- **File PDF** (`exports.py`, thư viện reportlab): báo cáo = tiêu đề, phụ đề (phạm vi / bộ lọc), người tạo, ô số liệu, ghi chú, các bảng (`columns`, `rows`, `flags_col`, `key_col`), nguồn. `render_pdf` dựng A4 ngang: dải tiêu đề màu; ô số liệu (nhãn có "quá hạn / cảnh báo / chưa giao / đến giờ / đứng yên" và giá trị khác 0 tô đỏ, "đã xong" tô xanh lá); mỗi nhóm có tiêu đề + số việc, không để tiêu đề lẻ cuối trang (`CondPageBreak`); bảng `LongTable` lặp hàng tiêu đề, dòng xen màu, ô tự xuống dòng, độ rộng cột theo trọng số tên cột; cột cảnh báo mỗi cờ một dòng `●` đỏ (nghiêm trọng) / cam; trạng thái tô màu theo nhóm; ngày ISO đổi `dd/mm/yyyy`, hạn đã qua tô đỏ; từ trang 2 có đầu trang thu gọn; chân trang ghi nguồn (JQL) và "Trang x / y" (canvas hai lượt). Metadata PDF: tiêu đề, tác giả. Font: TrueType có tiếng Việt, dò `PDF_FONT` → Segoe UI / Arial / Tahoma / Calibri (Windows) → DejaVu / Noto / Liberation (Linux); không có thì báo lỗi kèm cách đặt `PDF_FONT`.
+- **Xuất PDF từ chat** ("xuất pdf các nhiệm vụ còn tồn tại thuộc project VS1, theo từng người"): `export_pdf` dựng báo cáo, `exports.save` tạo `exports/<id>.json` + `.pdf`, trả `download_url` (`/export/<id>.pdf`). `Agent.ask` ghi lại mọi `download_url` của lượt; câu trả lời cuối thiếu link thì tự thêm `[📄 Tải PDF: …](...)`. Khung chat hiện link `/export/....pdf` thành nút tải. `report=table` chỉ dùng cho dữ liệu đã lấy bằng công cụ khác (system prompt dặn không bịa số liệu); chân trang ghi "Do trợ lý tổng hợp".
+- **⬇ Tải PDF** (tab Nhiệm vụ quan trọng, Giám sát, Scrum): tải lại dữ liệu, dựng báo cáo từ đúng bảng đang hiển thị (Giám sát: theo bộ lọc; Nhiệm vụ quan trọng: theo "Ẩn việc đã xong"), `POST /api/pdf`, rồi chuyển tới `url` để trình duyệt tải file (máy chủ gắn người tạo theo hồ sơ, không lấy từ trình duyệt). Tên file không dấu vì một số trình duyệt bỏ qua `filename*` (UTF-8).
 - Mặc định `WEB_HOST=127.0.0.1`, chỉ máy local truy cập được.
 
 ### 4.5 Chế độ CLI
@@ -897,12 +900,12 @@ Báo cáo **chỉ đọc**, theo phạm vi và trọng tâm của vai trò ngư�
 |---|---|---|
 | Hệ điều hành | Windows (cũng chạy được trên Linux) | Jenkins node Windows (có ghi chú cách đổi sang Linux) |
 | Python | ≥ 3.9 (khuyên dùng 3.11 / 3.12) | ≥ 3.9 |
-| Gói pip | `requests` | `requests` |
+| Gói pip | `requests`, `reportlab` (kéo theo `pillow`) | `requests` |
 | Khác | Trình duyệt | `git` |
 
 Python 3.9 đã hết hạn hỗ trợ bảo mật (10/2025), nên dùng 3.11 hoặc 3.12 khi có thể. Trên 3.9, `pip` tự chọn bản `requests`/`urllib3` tương thích (urllib3 bản mới nhất chỉ chạy trên 3.10+).
 
-Server không có Internet: chạy `tai-thu-vien-py39.bat` trên máy có Internet (tải bản thuần Python `py3-none-any` tương thích Python 3.9 vào `wheels\`; cài được trên mọi nền tảng), chép sang, rồi chạy `cai-offline.bat`. Lệnh tương đương: `pip download -r requirements.txt -d wheels --python-version 3.9 --implementation cp --platform any --only-binary=:all:` trên máy có mạng, rồi `pip install --no-index --find-links wheels -r requirements.txt` trên server.
+Máy không có Internet: chạy `tai-thu-vien-py39.bat <phiên bản Python của máy đích>` trên máy có Internet (tải bản Windows 64-bit vào `wheels\`; `pillow` không có bản thuần Python nên phải đúng phiên bản), chép sang, rồi chạy `cai-offline.bat`. Lệnh tương đương: `pip download -r requirements.txt -d wheels --python-version 3.11 --implementation cp --platform win_amd64 --only-binary=:all:` trên máy có mạng, rồi `pip install --no-index --find-links wheels -r requirements.txt`. Lưu ý: `pip download` xét điều kiện `python_version` trong requirements theo Python của MÁY TẢI, nên `requirements.txt` ghi một dòng `reportlab>=4.1,<5` cho mọi phiên bản (reportlab 5.x không chạy trên 3.9). `ci-checker` chỉ cần `requests` nên vẫn tải bản thuần Python (`--platform any`).
 
 **Các bước triển khai**
 
@@ -979,7 +982,7 @@ Server không có Internet: chạy `tai-thu-vien-py39.bat` trên máy có Intern
 pm-agent/
 ├── agent.py               vòng lặp agent, system prompt
 ├── important.py           nhiệm vụ quan trọng + quy tắc tự cập nhật
-├── exports.py             bản in / PDF tạo từ chat
+├── exports.py             tạo file PDF (reportlab)
 ├── tools.py               56 công cụ, giám sát, prepare
 ├── confluence_client.py   Confluence REST
 ├── sprint_calendar.py     lịch sprint (sprint_calendar.json)
