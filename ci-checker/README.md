@@ -32,7 +32,7 @@ Báo cáo được lưu thành artifact `ci-jira-report.md`.
 
 1. Tạo repo `devops/ci-checker` trên Gitea và push thư mục này lên.
 2. Trên server Jenkins (Windows):
-   - Cài Python **3.9 trở lên** (khuyên dùng 3.11/3.12) cho **mọi user** (*Install for all users*), rồi chạy `py -m pip install requests`. Nếu server không có Internet, xem mục Cài không có Internet bên dưới.
+   - Cài Python **3.9 đến 3.13** (khuyên dùng 3.12/3.13) cho **mọi user** (*Install for all users*), rồi chạy `py -m pip install requests`. Nếu server không có Internet, xem mục Cài không có Internet bên dưới.
    - Jenkins thường chạy dưới tài khoản dịch vụ (Local System), nên PATH có thể khác PATH của bạn. Chắc ăn nhất là đặt `PYTHON` trong Jenkinsfile bằng đường dẫn đầy đủ, ví dụ `C:\\Program Files\\Python312\\python.exe`.
    - Phải có Git for Windows. Jenkins dùng git để checkout nên thường đã có sẵn.
 3. Tạo Credentials trong Jenkins:

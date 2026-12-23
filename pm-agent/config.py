@@ -50,6 +50,19 @@ def save_env(key: str, value: str) -> None:
     globals()[key] = value.rstrip("/") if key.endswith("_URL") else value
 
 
+PY_TESTED = ((3, 9), (3, 13))    # các phiên bản Python đã chạy thử đầy đủ
+
+
+def python_warning() -> str | None:
+    """Cảnh báo khi Python nằm ngoài khoảng đã kiểm thử (chỉ cảnh báo, không chặn)."""
+    v = sys.version_info[:2]
+    if PY_TESTED[0] <= v <= PY_TESTED[1]:
+        return None
+    lo, hi = (".".join(map(str, x)) for x in PY_TESTED)
+    return (f"⚠ Đang chạy Python {v[0]}.{v[1]}; trợ lý được kiểm thử trên Python {lo} đến {hi}. "
+            + ("Hãy cài bản mới hơn." if v < PY_TESTED[0] else "Nếu gặp lỗi, hãy dùng Python 3.12 hoặc 3.13."))
+
+
 def _get(name: str, default: str | None = None, required: bool = False) -> str:
     val = os.environ.get(name, default)
     if required and not val:

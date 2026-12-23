@@ -11,7 +11,7 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - Jira Server **7.10.2**: REST v2 + Agile `/rest/agile/1.0`, Basic auth. Trường Sprint của Jira 7 là chuỗi `...Sprint@x[id=..,state=..,name=..]`.
 - Gitea API v1 (token). Mattermost API v4: tài khoản/mật khẩu **hoặc** `MM_TOKEN` (token ưu tiên). Confluence REST (Basic auth).
 - LLM: Ollama `qwen3.6-27b` sau **LiteLLM** (OpenAI-compatible, tool calling). Server do người khác quản lý, chỉ có API key.
-- Máy người dùng và Jenkins chạy **Windows**; hỗ trợ **Python 3.9+**; mạng nội bộ có thể không có Internet.
+- Máy người dùng và Jenkins chạy **Windows**; hỗ trợ **Python 3.9 đến 3.13** (`config.PY_TESTED`; ngoài khoảng chỉ cảnh báo); mạng nội bộ có thể không có Internet.
 
 ## Quy ước bắt buộc
 - Chỉ dùng thư viện chuẩn + `requests` + `reportlab` (chỉ để tạo file PDF, import trong hàm của `exports.py`; giữ `<5` vì 5.x không chạy
@@ -50,5 +50,5 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
-cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên cả Python 3.9 và
-3.13. Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.20).
+cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên **mọi** phiên bản
+3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.21).

@@ -116,6 +116,7 @@ def check(name, base, probe, auth, auth_probe):
 
 def main():
     sysproxy = {k: v for k, v in urllib.request.getproxies().items() if k in ("http", "https", "no")}
+    print(f"Python {sys.version.split()[0]}" + (f"  {config.python_warning()}" if config.python_warning() else "  (trong khoảng đã kiểm thử 3.9 – 3.13)"))
     print("Proxy hệ thống:", sysproxy or "không có",
           "| PROXY_BYPASS =", not config.USE_SYSTEM_PROXY, "| CONNECT_TIMEOUT =", config.CONNECT_TIMEOUT, "giây")
     results = {s[0]: check(*s) for s in services()}

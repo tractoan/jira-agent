@@ -3,11 +3,18 @@ chcp 65001 >nul
 REM ==== Chay tren MAY CO INTERNET (Windows, Python bat ky phien ban nao) ====
 REM Tai thu vien cho MAY DICH (Windows 64-bit) vao thu muc wheels\
 REM Pillow (can cho reportlab - tao file PDF) co ban rieng cho tung phien ban Python, nen phai biet
-REM phien ban Python cua MAY DICH:   tai-thu-vien-py39.bat 3.11     (bo trong = 3.9)
+REM phien ban Python cua MAY DICH (3.9 den 3.13):   tai-thu-vien-py39.bat 3.11     (bo trong = 3.9)
 REM Xem phien ban tren may dich bang lenh:  py --version
 cd /d "%~dp0"
 set PYVER=%1
 if "%PYVER%"=="" set PYVER=3.9
+set OKVER=
+for %%v in (3.9 3.10 3.11 3.12 3.13) do if "%PYVER%"=="%%v" set OKVER=1
+if not defined OKVER (
+  echo Phien ban "%PYVER%" khong hop le. Ho tro Python 3.9 den 3.13, vd:  tai-thu-vien-py39.bat 3.12
+  pause
+  exit /b 1
+)
 set PYCMD=py
 where py >nul 2>nul || set PYCMD=python
 echo Tai thu vien cho Python %PYVER% (Windows 64-bit)...

@@ -1,6 +1,6 @@
 # jira-agent
 
-Hệ thống trợ lý AI quản lý công việc trên **Jira Server 7.10.2** và giám sát code trên **Gitea**, dùng LLM nội bộ (Ollama `qwen3.6-27b` qua LiteLLM), chạy trên Windows, Python 3.9+.
+Hệ thống trợ lý AI quản lý công việc trên **Jira Server 7.10.2** và giám sát code trên **Gitea**, dùng LLM nội bộ (Ollama `qwen3.6-27b` qua LiteLLM), chạy trên Windows, **Python 3.9 đến 3.13**.
 
 | Thư mục | Chạy ở đâu | Vai trò |
 |---|---|---|

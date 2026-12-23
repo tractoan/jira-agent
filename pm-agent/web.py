@@ -468,6 +468,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if config.python_warning():
+        print(config.python_warning())
     if not WEB_PASSWORD:
         print("⚠ Chưa đặt WEB_PASSWORD trong .env — ai truy cập được máy này cũng dùng được trợ lý.")
     directory.start_background_sync()

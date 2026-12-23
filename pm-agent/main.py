@@ -28,6 +28,9 @@ def main():
     ap.add_argument("--run-schedules", action="store_true", help="Chạy các nhắc nhở đã tới giờ (Task Scheduler / Jenkins)")
     ap.add_argument("--sync-calendar", action="store_true", help="Đồng bộ lịch sprint từ Confluence")
     a = ap.parse_args()
+    import config
+    if config.python_warning():
+        print(config.python_warning(), file=sys.stderr)
 
     from directory import directory
     msg = directory.sync_if_stale()   # danh bạ cũ hơn DIRECTORY_SYNC_HOURS -> cập nhật trước khi chạy

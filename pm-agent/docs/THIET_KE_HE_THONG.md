@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.21 | Hỗ trợ **Python 3.9 đến 3.13**: đã chạy thử đầy đủ trên 3.9.25, 3.10.20, 3.11.15, 3.12.13, 3.13.18 (cài `requirements.txt` vào môi trường trống, biên dịch, import mọi module của pm-agent và ci-checker, các bài kiểm thử nhiệm vụ quan trọng / nhắc nhở / xuất PDF, PDF nhiều trang, khởi động web); `config.PY_TESTED` + `python_warning()` cảnh báo (không chặn) khi chạy ngoài khoảng, in ở web, CLI và `check_connections.py`; `tai-thu-vien-py39.bat` chỉ nhận phiên bản 3.9–3.13 và đã tải thử được bản Windows 64-bit cho cả 5 phiên bản |
 | 1.20 | **File PDF tạo ở máy chủ** bằng thư viện **reportlab** (thay in qua trình duyệt): `exports.render_pdf` dựng A4 ngang (dải tiêu đề, ô số liệu tô màu theo mức độ, bảng lặp hàng tiêu đề, dòng xen màu, cờ đỏ / cam, trạng thái và hạn tô màu, đầu trang thu gọn từ trang 2, chân trang nguồn + "Trang x / y"); tải tại `/export/<id>.pdf` (tên file không dấu); nút **⬇ Tải PDF** trên tab Nhiệm vụ quan trọng / Giám sát / Scrum gửi đúng bảng đang hiển thị lên `POST /api/pdf`; `export_pdf` trả `download_url`; font TrueType tiếng Việt tự dò (Segoe UI / Arial / Tahoma / DejaVu…) hoặc `PDF_FONT`; `check_connections.py` và `cai-offline.bat` kiểm tra tạo PDF; `requirements.txt` thêm `reportlab>=4.1,<5`; `tai-thu-vien-py39.bat <phiên bản Python>` tải bản Windows 64-bit (pillow không có bản thuần Python) |
 | 1.19 | **In / PDF từ chat**: công cụ `export_pdf` (report = `issues` / `monitor` / `important` / `sprint` / `table`; lọc project / value stream / sản phẩm / nhóm / người / sprint / JQL / trạng thái; `group_by`), lưu `exports/<id>.json` (30 ngày), trang `/print/<id>` dựng sẵn để In / Lưu PDF; agent tự đính link nếu model quên; nút **In / Lưu PDF** trên tab Giám sát (in đúng bộ lọc đang chọn); hàm chung `_projects_of` (project hoặc value stream); 56 công cụ |
 | 1.18 | Nút **In / Lưu PDF** trên tab Nhiệm vụ quan trọng và tab Scrum: bản in riêng (`@media print`, A4 ngang) chỉ gồm tab đó, kèm tiêu đề, người in, thời điểm (và lúc lấy dữ liệu Jira); ẩn khung chat, nút, form, cột thao tác; giữ màu cờ; lưu PDF bằng hộp thoại in của trình duyệt (không thêm thư viện) |
@@ -899,11 +900,19 @@ Báo cáo **chỉ đọc**, theo phạm vi và trọng tâm của vai trò ngư�
 | | pm-agent | ci-checker |
 |---|---|---|
 | Hệ điều hành | Windows (cũng chạy được trên Linux) | Jenkins node Windows (có ghi chú cách đổi sang Linux) |
-| Python | ≥ 3.9 (khuyên dùng 3.11 / 3.12) | ≥ 3.9 |
+| Python | 3.9 – 3.13, 64-bit (khuyên dùng 3.12 / 3.13) | 3.9 – 3.13 |
 | Gói pip | `requests`, `reportlab` (kéo theo `pillow`) | `requests` |
 | Khác | Trình duyệt | `git` |
 
-Python 3.9 đã hết hạn hỗ trợ bảo mật (10/2025), nên dùng 3.11 hoặc 3.12 khi có thể. Trên 3.9, `pip` tự chọn bản `requests`/`urllib3` tương thích (urllib3 bản mới nhất chỉ chạy trên 3.10+).
+Đã chạy thử đủ 5 phiên bản 3.9 – 3.13. Python 3.9 đã hết hạn hỗ trợ bảo mật (10/2025), nên dùng 3.12 hoặc 3.13 khi có thể. `pip` tự chọn bản thư viện hợp với từng phiên bản:
+
+| Python | requests | reportlab | pillow |
+|---|---|---|---|
+| 3.9 | 2.32.x | 4.5.x | 11.3.x |
+| 3.10 | mới nhất | 4.5.x | 12.x |
+| 3.11 – 3.13 | mới nhất | 4.5.x | mới nhất |
+
+`reportlab` giữ bản 4.x (`<5`) cho mọi phiên bản: 5.x khai báo hỗ trợ 3.9 nhưng từ chối chạy trên 3.9. Python ngoài khoảng 3.9 – 3.13 vẫn chạy nhưng in cảnh báo (`config.python_warning()`).
 
 Máy không có Internet: chạy `tai-thu-vien-py39.bat <phiên bản Python của máy đích>` trên máy có Internet (tải bản Windows 64-bit vào `wheels\`; `pillow` không có bản thuần Python nên phải đúng phiên bản), chép sang, rồi chạy `cai-offline.bat`. Lệnh tương đương: `pip download -r requirements.txt -d wheels --python-version 3.11 --implementation cp --platform win_amd64 --only-binary=:all:` trên máy có mạng, rồi `pip install --no-index --find-links wheels -r requirements.txt`. Lưu ý: `pip download` xét điều kiện `python_version` trong requirements theo Python của MÁY TẢI, nên `requirements.txt` ghi một dòng `reportlab>=4.1,<5` cho mọi phiên bản (reportlab 5.x không chạy trên 3.9). `ci-checker` chỉ cần `requests` nên vẫn tải bản thuần Python (`--platform any`).
 

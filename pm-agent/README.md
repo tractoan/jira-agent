@@ -15,7 +15,7 @@ Bạn ──prompt──▶ Agent (vòng lặp tool-calling) ──▶ LiteLLM �
 
 ## Cài đặt trên Windows
 
-1. Cài Python **3.9 trở lên** (khuyên dùng 3.11 hoặc 3.12) từ python.org, nhớ tick **Add python.exe to PATH**.
+1. Cài Python **3.9 đến 3.13**, bản 64-bit (khuyên dùng 3.12 hoặc 3.13) từ python.org, nhớ tick **Add python.exe to PATH**. Cả 5 phiên bản đều đã được chạy thử đầy đủ. Python ngoài khoảng này vẫn khởi động nhưng in cảnh báo.
 2. Mở Command Prompt tại thư mục `pm-agent`:
    ```bat
    py -m pip install -r requirements.txt
@@ -387,7 +387,7 @@ Quyền: `manage_schedule` / `manage_vs` là cho phép với sm và pm, cảnh b
 
 Gói ngoài: `requests` (kéo theo `urllib3`, `idna`, `certifi`, `charset_normalizer`) và `reportlab` để tạo file PDF (kéo theo `pillow`). `pillow` có bản riêng cho từng phiên bản Python, nên cần biết **phiên bản Python của máy cần cài** (`py --version` trên máy đó).
 
-1. Trên **máy có Internet**, chạy `tai-thu-vien-py39.bat <phiên bản>`, vd `tai-thu-vien-py39.bat 3.11` (bỏ trống = 3.9). Script tải thư viện cho Windows 64-bit, đúng phiên bản Python đó, vào thư mục `wheels\`. Python trên máy tải là bản nào cũng được.
+1. Trên **máy có Internet**, chạy `tai-thu-vien-py39.bat <phiên bản>` với phiên bản từ **3.9 đến 3.13**, vd `tai-thu-vien-py39.bat 3.12` (bỏ trống = 3.9; nhập sai thì script báo ngay). Script tải thư viện cho Windows 64-bit, đúng phiên bản Python đó, vào thư mục `wheels\`. Python trên máy tải là bản nào cũng được.
 2. Chép **cả thư mục** (kèm `wheels\`) sang máy cần cài.
 3. Trên máy đó, chạy `cai-offline.bat`. Script cài từ `wheels\`, in phiên bản Python, `requests`, `reportlab`, và kiểm tra font tiếng Việt để tạo PDF.
 
