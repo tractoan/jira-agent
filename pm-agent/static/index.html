@@ -536,8 +536,11 @@ const SUGGEST = {
   dev: ["Hôm nay tôi cần làm gì?", "Việc nào của tôi sắp đến hạn?",
         "PR của tôi đang chờ review", "Việc nào của tôi đã merge nhưng chưa chuyển Done?"],
 };
+// PERFORMANCE_WARNINGS=false: thay gợi ý xếp hạng / so sánh người bằng gợi ý theo việc
+const SUGGEST_NO_PERF = {"Nhóm mình hôm nay có ai đang kẹt không?": "Việc nào của nhóm đang đứng yên, chưa có commit?"};
+const perfOn = () => !me.ui || me.ui.perf_warnings !== false;
 function setChips(role) {
-  $("#chips").innerHTML = (SUGGEST[role] || SUGGEST.lead).map(s => `<button>${esc(s)}</button>`).join("");
+  $("#chips").innerHTML = (SUGGEST[role] || SUGGEST.lead).map(s => perfOn() ? s : (SUGGEST_NO_PERF[s] || s)).map(s => `<button>${esc(s)}</button>`).join("");
 }
 $("#chips").onclick = e => { if (e.target.tagName === "BUTTON") send(e.target.textContent); };
 
@@ -679,8 +682,8 @@ async function loadReport() {
     ].map(([n, t]) => `<div class="stat"><b>${n}</b><span>${t}</span></div>`).join("");
     $("#people").innerHTML = (REPORT.members || []).map(m => `<button class="person" data-user="${esc(m.user || "__none__")}">
         <div class="nm">${esc(m.name)}${m.in_team ? ' <span class="muted">· nhóm</span>' : ""}</div>
-        <div class="st">${m.open} việc${m.flagged ? ` · <span class="bad">${m.flagged} cảnh báo</span>` : ""}${m.overdue ? ` · <span class="bad">${m.overdue} quá hạn</span>` : ""}${!m.open ? ' · <span class="free">đang trống việc</span>' : ""}</div>
-        ${m.last_commit ? `<div class="st">commit gần nhất ${esc(m.last_commit)}</div>` : ""}</button>`).join("");
+        <div class="st">${m.open} việc${perfOn() ? (m.flagged ? ` · <span class="bad">${m.flagged} cảnh báo</span>` : "") + (m.overdue ? ` · <span class="bad">${m.overdue} quá hạn</span>` : "") + (!m.open ? ' · <span class="free">đang trống việc</span>' : "") : ""}</div>
+        ${m.last_commit && perfOn() ? `<div class="st">commit gần nhất ${esc(m.last_commit)}</div>` : ""}</button>`).join("");
     $("#people").querySelectorAll(".person").forEach(b => b.onclick = () => {
       FILTER.person = FILTER.person === b.dataset.user ? "" : b.dataset.user; $("#fPerson").value = FILTER.person; renderTable();
     });

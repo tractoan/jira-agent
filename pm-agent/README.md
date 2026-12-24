@@ -588,6 +588,19 @@ Nên bật thêm *Git pre-receive hook* hoặc nhắc trong code review để đ
 | Xử lý | `Bình luận nhắc tiến độ vào các việc không có commit quá 3 ngày` |
 | Dọn trạng thái | `Các issue có PR đã merge thì chuyển sang Done` |
 
+## Tắt cảnh báo hiệu suất cá nhân
+
+Đặt `PERFORMANCE_WARNINGS=false` trong `.env` rồi khởi động lại trợ lý để tắt mọi cảnh báo, so sánh và xếp hạng hiệu suất **theo từng người**:
+
+| | `true` (mặc định) | `false` |
+|---|---|---|
+| Thẻ thành viên ở tab Giám sát | "3 việc · 3 cảnh báo · 1 quá hạn", commit gần nhất, "đang trống việc"; người nhiều cảnh báo xếp đầu | Chỉ "3 việc", xếp theo tên |
+| Trợ lý trong chat, báo cáo sáng | Trưởng nhóm: tập trung "ai đang kẹt", báo cáo theo thành viên | Không xếp hạng / so sánh / đánh giá ai (vd "ai quá hạn nhiều nhất", "ai chậm nhất", "ai ít commit"); báo cáo theo việc và project. Hỏi kiểu đó thì trợ lý trả lời là tính năng đang tắt |
+| Gợi ý nhanh | "Nhóm mình hôm nay có ai đang kẹt không?" | "Việc nào của nhóm đang đứng yên, chưa có commit?" |
+| Số liệu gửi cho trợ lý | Kèm số cảnh báo, số quá hạn, commit gần nhất của từng người | Bỏ các số đó |
+
+**Vẫn giữ** khi tắt, vì là thông tin về việc chứ không phải đánh giá người: cờ trên từng việc (QUÁ HẠN, chưa có commit, đứng yên, PR chờ review…), danh sách việc của một người khi bạn hỏi, gợi ý người đang ít việc để giao thêm, và giục tiến độ khi bạn yêu cầu.
+
 ## Các cờ cảnh báo của báo cáo giám sát
 
 | Cờ | Ý nghĩa |

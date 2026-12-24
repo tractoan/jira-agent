@@ -43,6 +43,22 @@ ROLE_GUIDE = {
 }
 
 
+# PERFORMANCE_WARNINGS=false: trọng tâm theo VIỆC, không theo hiệu suất từng người
+ROLE_GUIDE_NO_PERF = {
+    "pm": ("Người dùng là PROJECT MANAGER. Ưu tiên: tiến độ tổng thể từng project, việc trễ hạn / có nguy cơ trễ, "
+           "khối lượng việc giữa các nhóm, rủi ro cần báo lên. Báo cáo theo project, có số liệu tổng hợp theo việc."),
+    "lead": ("Người dùng là TRƯỞNG NHÓM. Ưu tiên: việc đang đứng yên (chưa có commit), PR chờ review, việc sắp đến hạn, "
+             "việc chưa giao. Báo cáo theo việc / theo project của nhóm."),
+}
+NO_PERF_RULE = (
+    "CẢNH BÁO HIỆU SUẤT CÁ NHÂN ĐANG TẮT (PERFORMANCE_WARNINGS=false): KHÔNG xếp hạng, so sánh hay đánh giá hiệu suất từng "
+    "người (vd ai quá hạn nhiều nhất, ai chậm nhất, ai ít commit, ai đang kẹt, ai làm kém, tỉ lệ trễ của từng người), kể cả "
+    "khi tự đếm được từ dữ liệu. Báo cáo theo VIỆC và theo project / sprint; nêu việc cần xử lý chứ không quy cho người. "
+    "Vẫn được: liệt kê việc của một người khi được hỏi, gợi ý người đang ít việc để giao thêm, giục tiến độ khi người dùng "
+    "yêu cầu. Nếu người dùng hỏi kiểu xếp hạng / so sánh người: trả lời ngắn rằng cảnh báo hiệu suất cá nhân đang tắt "
+    "trong cấu hình, và đề nghị xem danh sách việc quá hạn / đứng yên theo project.")
+
+
 class PolicyError(Exception):
     pass
 
@@ -209,6 +225,8 @@ def prompt_block() -> str:
         + (f" (thành viên nhóm: {', '.join(p['lead_members'])})" if p["lead_members"] and len(p["lead_members"]) <= 30 else "")
         + ". Khi không nói rõ phạm vi, công cụ monitor tự lấy TẤT CẢ việc đang mở trong phạm vi này "
           "(project quản lý, kể cả việc chưa giao ai, và mọi việc của thành viên nhóm ở bất kỳ project nào).",
-        ROLE_GUIDE[p["role"]],
+        ROLE_GUIDE[p["role"]] if config.perf_warnings() else ROLE_GUIDE_NO_PERF.get(p["role"], ROLE_GUIDE[p["role"]]),
     ]
+    if not config.perf_warnings():
+        lines.append(NO_PERF_RULE)
     return "\n".join(lines)

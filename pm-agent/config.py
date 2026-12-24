@@ -129,6 +129,12 @@ MM_MAX_RECIPIENTS = int(_get("MM_MAX_RECIPIENTS", "30"))
 # Giao diện web: hiện tab Giám sát hay không. Trống = theo vai trò (Scrum Master ẩn, vai trò khác hiện); true / false = cố định
 UI_SHOW_MONITOR = _get("UI_SHOW_MONITOR", "")
 
+
+def perf_warnings() -> bool:
+    """PERFORMANCE_WARNINGS=false: tắt mọi cảnh báo / so sánh / xếp hạng hiệu suất THEO TỪNG NGƯỜI
+    (ai quá hạn nhiều nhất, ai đang kẹt, số cảnh báo của từng người...). Cờ trên từng việc vẫn giữ."""
+    return _get("PERFORMANCE_WARNINGS", "true").strip().lower() not in ("0", "false", "no", "off", "tắt", "tat", "không", "khong")
+
 # --- Confluence (lịch sprint) ---
 CONFLUENCE_URL = _get("CONFLUENCE_URL", "").rstrip("/")            # vd http://confluence.local:8090 (tự suy từ link trang nếu trống)
 CONFLUENCE_PAGE = _get("CONFLUENCE_PAGE", "")                      # link trang chứa bảng lịch sprint (hoặc pageId)

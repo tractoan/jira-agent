@@ -210,7 +210,8 @@ class Handler(BaseHTTPRequestHandler):
                                "project": config.JIRA_DEFAULT_PROJECT, "model": config.LLM_MODEL,
                                "jira_url": config.JIRA_URL, "directory": directory.status(),
                                "profile": {**__import__("roles").profile(), "scope": __import__("roles").scope_text()},
-                               "ui": {"show_monitor": __import__("roles").show_monitor_tab()}})
+                               "ui": {"show_monitor": __import__("roles").show_monitor_tab(),
+                                      "perf_warnings": config.perf_warnings()}})
         s = self._session()
         if not s:
             return self._json({"error": "Chưa đăng nhập"}, 401)

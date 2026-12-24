@@ -1027,6 +1027,11 @@ def _member_summary(report: list[dict], prof: dict) -> list[dict]:
     if unassigned:
         out.append({"user": None, "name": "(chưa giao)", "in_team": False, "open": unassigned,
                     "flagged": unassigned, "overdue": 0, "last_commit": None})
+    if not config.perf_warnings():
+        # Tắt cảnh báo hiệu suất cá nhân: chỉ còn số việc, xếp theo tên (không xếp ai nhiều cảnh báo lên đầu)
+        out = [{k: v for k, v in m.items() if k not in ("flagged", "overdue", "last_commit")} for m in out]
+        out.sort(key=lambda x: (x["user"] is None, _norm(x["name"])))
+        return out
     out.sort(key=lambda x: (-x["flagged"], -x["open"]))
     return out
 

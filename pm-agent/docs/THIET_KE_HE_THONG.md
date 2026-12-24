@@ -14,6 +14,7 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.23 | `PERFORMANCE_WARNINGS=false` tắt cảnh báo / so sánh / xếp hạng hiệu suất theo từng người: `_member_summary` bỏ số cảnh báo, quá hạn, commit gần nhất và xếp theo tên; `ROLE_GUIDE_NO_PERF` (PM, trưởng nhóm) + luật `NO_PERF_RULE` trong system prompt (cả báo cáo sáng); thẻ thành viên và gợi ý nhanh trên web (`/api/me` → `ui.perf_warnings`). Cờ trên từng việc giữ nguyên |
 | 1.22 | Tab Nhiệm vụ quan trọng: **sắp xếp** theo thời hạn / người làm (dòng tiêu đề từng người); **lọc theo hạn** nhiều lựa chọn (quá hạn / sắp đến hạn / chưa đến hạn / không có hạn), "sắp đến hạn" = trong `IMPORTANT_SOON_DAYS` ngày (mặc định 7), bấm ô số liệu để lọc nhanh, nhớ lựa chọn; cột **Nguồn** ghi rõ Jira (thêm thủ công / tự cập nhật wN) hay thêm thủ công ngoài Jira; cột **Comment mới nhất** lấy từ Jira (`JiraClient.search(..., with_comment=True)`, `last_comment`); `important.select()` dùng chung cho chat (`important_list(due, sort)`), PDF (`export_pdf(report=important, due, sort)`) và giao diện |
 | 1.21 | Hỗ trợ **Python 3.9 đến 3.13**: đã chạy thử đầy đủ trên 3.9.25, 3.10.20, 3.11.15, 3.12.13, 3.13.18 (cài `requirements.txt` vào môi trường trống, biên dịch, import mọi module của pm-agent và ci-checker, các bài kiểm thử nhiệm vụ quan trọng / nhắc nhở / xuất PDF, PDF nhiều trang, khởi động web); `config.PY_TESTED` + `python_warning()` cảnh báo (không chặn) khi chạy ngoài khoảng, in ở web, CLI và `check_connections.py`; `tai-thu-vien-py39.bat` chỉ nhận phiên bản 3.9–3.13 và đã tải thử được bản Windows 64-bit cho cả 5 phiên bản |
 | 1.20 | **File PDF tạo ở máy chủ** bằng thư viện **reportlab** (thay in qua trình duyệt): `exports.render_pdf` dựng A4 ngang (dải tiêu đề, ô số liệu tô màu theo mức độ, bảng lặp hàng tiêu đề, dòng xen màu, cờ đỏ / cam, trạng thái và hạn tô màu, đầu trang thu gọn từ trang 2, chân trang nguồn + "Trang x / y"); tải tại `/export/<id>.pdf` (tên file không dấu); nút **⬇ Tải PDF** trên tab Nhiệm vụ quan trọng / Giám sát / Scrum gửi đúng bảng đang hiển thị lên `POST /api/pdf`; `export_pdf` trả `download_url`; font TrueType tiếng Việt tự dò (Segoe UI / Arial / Tahoma / DejaVu…) hoặc `PDF_FONT`; `check_connections.py` và `cai-offline.bat` kiểm tra tạo PDF; `requirements.txt` thêm `reportlab>=4.1,<5`; `tai-thu-vien-py39.bat <phiên bản Python>` tải bản Windows 64-bit (pillow không có bản thuần Python) |
@@ -652,6 +653,15 @@ Dev (hoặc người chưa khai báo gì): chỉ việc của mình.
 | Thành viên (dùng cho luật giao việc / giục) | Người trong project quản lý ∪ thành viên nhóm | Thành viên nhóm | Chính mình |
 | JQL mặc định | `(project in (quản lý) OR assignee in (nhóm))`: dùng chung cho PM và trưởng nhóm, lấy phần có khai báo | | `assignee = tôi` |
 | Báo cáo tập trung vào | Tiến độ, trễ hạn, phân bổ nguồn lực | Ai kẹt, PR chờ review, ai ít việc | Việc hôm nay, hạn sắp tới, PR của mình |
+
+**Tắt cảnh báo hiệu suất cá nhân** (`PERFORMANCE_WARNINGS=false`, đọc qua `config.perf_warnings()`; cần khởi động lại):
+
+| Chỗ | Khi tắt |
+|---|---|
+| `tools._member_summary` (thẻ thành viên tab Giám sát, kết quả `monitor` trả cho LLM) | Chỉ còn `user`, `name`, `in_team`, `open`; bỏ `flagged`, `overdue`, `last_commit`; xếp theo tên thay vì theo số cảnh báo |
+| `roles.prompt_block` | Trọng tâm PM / trưởng nhóm lấy `ROLE_GUIDE_NO_PERF` (theo việc, không "ai đang kẹt"); thêm `NO_PERF_RULE`: không xếp hạng / so sánh / đánh giá người kể cả khi tự đếm được, hỏi kiểu đó thì trả lời là đang tắt |
+| Giao diện | `/api/me` trả `ui.perf_warnings`; thẻ thành viên chỉ hiện số việc; gợi ý "có ai đang kẹt" đổi thành "việc nào đang đứng yên" |
+| Giữ nguyên | Cờ trên từng issue, `user_workload` (khi hỏi về một người), `team_overview` (gợi ý ai ít việc để giao), `mm_nudge` (người dùng chủ động) |
 
 ### 8.3 Luật thao tác (`POLICY` trong `roles.py`)
 
