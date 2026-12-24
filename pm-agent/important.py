@@ -24,7 +24,18 @@ from pathlib import Path
 
 PATH = Path(__file__).with_name("important.json")
 _lock = threading.RLock()
-SNAP_FIELDS = ("summary", "type", "status", "status_category", "assignee", "priority", "duedate", "updated", "sprint")
+SNAP_FIELDS = ("summary", "type", "status", "status_category", "assignee", "priority", "duedate", "updated", "sprint",
+               "last_comment")
+DUE_STATES = {"overdue": "Quá hạn", "soon": "Sắp đến hạn", "later": "Chưa đến hạn", "nodate": "Không có hạn"}
+
+
+def soon_days() -> int:
+    """Số ngày tính là 'sắp đến hạn' (IMPORTANT_SOON_DAYS, mặc định 7 = 1 tuần)."""
+    try:
+        import config
+        return max(0, int(config._get("IMPORTANT_SOON_DAYS", "7") or 7))
+    except Exception:
+        return 7
 MAX_INTERVAL = 7 * 24 * 60
 
 
@@ -322,14 +333,70 @@ def is_done(it: dict) -> bool:
     return bool(it.get("done")) or (it.get("snap") or {}).get("status_category") == "done"
 
 
+def due_state(it: dict, today: date | None = None) -> str:
+    """overdue (đã qua hạn) | soon (hôm nay .. +soon_days ngày) | later (xa hơn) | nodate (không có hạn)."""
+    d = (it.get("snap") or {}).get("duedate")
+    if not d:
+        return "nodate"
+    today = today or date.today()
+    if d < today.isoformat():
+        return "overdue"
+    return "soon" if d <= (today + timedelta(days=soon_days())).isoformat() else "later"
+
+
+def days_left(it: dict) -> int | None:
+    d = (it.get("snap") or {}).get("duedate")
+    try:
+        return (date.fromisoformat(d) - date.today()).days if d else None
+    except ValueError:
+        return None
+
+
+def source(it: dict) -> dict:
+    """Nguồn của nhiệm vụ: origin = jira | manual; label để hiển thị.
+    Issue Jira: thêm thủ công và/hoặc do quy tắc tự cập nhật đưa vào; việc ngoài Jira: thêm thủ công."""
+    if not it.get("key"):
+        return {"origin": "manual", "label": "Thêm thủ công (ngoài Jira)"}
+    how = (["thêm thủ công"] if it.get("manual") else []) + [f"tự cập nhật {r}" for r in it.get("sources", [])]
+    return {"origin": "jira", "label": "Jira" + (" · " + ", ".join(how) if how else "")}
+
+
+def comment_text(it: dict, limit: int = 160) -> str:
+    c = (it.get("snap") or {}).get("last_comment")
+    if not c:
+        return ""
+    when = f"{c['created'][8:10]}/{c['created'][5:7]} {c['created'][11:16]}" if len(c.get("created") or "") >= 16 else ""
+    body = c.get("body") or ""
+    return f"{c.get('author_name') or c.get('author') or '?'} ({when}): " + (body[:limit] + "…" if len(body) > limit else body)
+
+
+SORTS = {"added": "Thứ tự thêm", "due": "Thời hạn (gần nhất trước)", "assignee": "Người làm (A → Z)"}
+
+
+def select(items: list[dict], due=None, sort: str | None = None, only_open: bool = False) -> list[dict]:
+    """Lọc theo trạng thái hạn (due: danh sách overdue / soon / later / nodate; trống = tất cả) và sắp xếp
+    (added | due | assignee). Dùng chung cho chat, file PDF; giao diện web làm y hệt ở phía trình duyệt."""
+    due = {d for d in (due or []) if d in DUE_STATES}
+    xs = [it for it in items if (not only_open or not is_done(it)) and (not due or due_state(it) in due)]
+    sort = sort if sort in SORTS else "added"
+    if sort == "due":
+        xs.sort(key=lambda it: ((it.get("snap") or {}).get("duedate") or "9999-12-31", it["id"]))
+    elif sort == "assignee":
+        xs.sort(key=lambda it: (not (it.get("snap") or {}).get("assignee"), ((it.get("snap") or {}).get("assignee") or "").lower(),
+                                (it.get("snap") or {}).get("duedate") or "9999-12-31", it["id"]))
+    return xs
+
+
 def flags(it: dict) -> list[str]:
     s, out = it.get("snap") or {}, []
     if it.get("missing"):
         out.append("KHÔNG TÌM THẤY trên Jira")
-    if s.get("duedate") and not is_done(it) and s["duedate"] < date.today().isoformat():
+    st = due_state(it)
+    if not is_done(it) and st == "overdue":
         out.append("QUÁ HẠN")
-    elif s.get("duedate") and not is_done(it) and s["duedate"] <= (date.today() + timedelta(days=2)).isoformat():
-        out.append("Sắp đến hạn")
+    elif not is_done(it) and st == "soon":
+        n = days_left(it)
+        out.append("Sắp đến hạn: " + ("hôm nay" if n == 0 else "ngày mai" if n == 1 else f"còn {n} ngày"))
     if it.get("key") and not s.get("assignee") and not is_done(it):
         out.append("CHƯA GIAO người làm")
     if it.get("remind", {}).get("fired_at") and not is_done(it):
@@ -564,7 +631,7 @@ def _mm_send():
 # ---------------- chạy quy tắc ----------------
 def run_rule(r: dict, jira) -> dict:
     try:
-        issues = jira.search(r["jql"], r.get("max", 50))
+        issues = jira.search(r["jql"], r.get("max", 50), with_comment=True)
         total = getattr(jira, "last_total", None)
     except Exception as e:
         return apply_rule_result(r["id"], None, error=str(e))
@@ -581,7 +648,7 @@ def refresh(jira) -> dict:
     for i in range(0, len(keys), 100):
         chunk = keys[i:i + 100]
         try:
-            found += jira.search(f"key in ({', '.join(chunk)})", len(chunk))
+            found += jira.search(f"key in ({', '.join(chunk)})", len(chunk), with_comment=True)
         except Exception:
             for k in chunk:   # một mã đã bị xoá / đổi project làm hỏng cả câu JQL -> lấy từng cái
                 try:

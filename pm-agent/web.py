@@ -290,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
             items = [{"id": it["id"], "key": it.get("key"), "text": it.get("text"), "note": it.get("note"),
                       "manual": bool(it.get("manual")), "sources": it.get("sources", []), "added": it.get("added"),
                       "done": important.is_done(it), "flags": important.flags(it), **(it.get("snap") or {}),
+                      "origin": important.source(it)["origin"], "source_label": important.source(it)["label"],
+                      "due_state": important.due_state(it), "days_left": important.days_left(it),
                       **({"remind": {**it["remind"], "desc": important.describe_remind(it["remind"])}} if it.get("remind") else {})}
                      for it in d["items"]]
             rules = [{"id": r["id"], "name": r.get("name"), "desc": important.describe(r), "enabled": r.get("enabled", True),
@@ -297,7 +299,8 @@ class Handler(BaseHTTPRequestHandler):
                       "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note")}
                      for r in d["rules"]]
             return self._json({"items": items, "rules": rules, "refreshed_at": d.get("refreshed_at"),
-                               "repeats": important.REPEATS, "mattermost": __import__("notify").enabled()})
+                               "repeats": important.REPEATS, "mattermost": __import__("notify").enabled(),
+                               "soon_days": important.soon_days(), "due_states": important.DUE_STATES, "sorts": important.SORTS})
         if self.path.startswith("/api/report"):
             # Bảng giám sát chạy trực tiếp, không qua LLM -> nhanh và không tốn token
             from tools import monitor

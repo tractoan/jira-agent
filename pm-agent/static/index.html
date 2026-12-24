@@ -138,6 +138,18 @@
   #important .imp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   #important .imp-head h2 { margin: 0; font-size: 18px; }
   #important td .note { color: var(--muted); font-size: 13px; }
+  .imp-ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0 12px; font-size: 14px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .imp-ctl select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .imp-ctl .grp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .imp-ctl .grp > b, .imp-ctl > label > b { color: var(--muted); font-weight: 600; font-size: 13px; }
+  .imp-ctl label { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .dl { display: block; font-size: 12px; } .dl.bad { color: var(--bad); font-weight: 600; } .dl.warn { color: var(--warn); font-weight: 600; }
+  .org { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 6px; }
+  .org.jira { background: var(--user); color: var(--accent); } .org.manual { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .cmt { font-size: 13px; max-width: 340px; } .cmt .who { font-weight: 600; } .cmt .body { color: var(--ink); margin-top: 2px; word-break: break-word; }
+  tr.grp td { background: var(--bg); font-weight: 650; color: var(--accent); padding-top: 12px !important; }
+  .stat.click { cursor: pointer; } .stat.click:hover { outline: 2px solid var(--accent); }
   .src { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; background: var(--bg); color: var(--muted); margin: 0 4px 2px 0; }
   #scrum, #important { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -249,9 +261,18 @@
       <div id="important">
         <div class="imp-head"><h2>Nhiệm vụ quan trọng</h2>
           <button class="primary" id="impRefresh">Cập nhật từ Jira</button>
-          <button data-pdf="important" title="Tải file PDF đúng danh sách đang hiển thị">⬇ Tải PDF</button>
-          <label class="muted"><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
+          <button data-pdf="important" title="Tải file PDF đúng danh sách đang hiển thị (theo sắp xếp và bộ lọc)">⬇ Tải PDF</button>
           <span class="muted" id="impInfo"></span></div>
+        <div class="imp-ctl">
+          <label><b>Sắp xếp</b><select id="impSort"><option value="added">Thứ tự thêm</option><option value="due">Thời hạn (gần nhất trước)</option>
+            <option value="assignee">Người làm (A → Z)</option></select></label>
+          <span class="grp" id="impDue"><b>Hiển thị</b>
+            <label><input type="checkbox" value="overdue" checked> Quá hạn</label>
+            <label><input type="checkbox" value="soon" checked> Sắp đến hạn <span class="muted" id="impSoon">(≤ 7 ngày)</span></label>
+            <label><input type="checkbox" value="later" checked> Chưa đến hạn</label>
+            <label><input type="checkbox" value="nodate" checked> Không có hạn</label></span>
+          <label><input type="checkbox" id="impOpen" checked> Ẩn việc đã xong</label>
+        </div>
         <div class="stats" id="impStats"></div>
         <div id="impBody" class="muted">Đang tải…</div>
         <div class="hint">Thêm / bớt bằng khung chat, ví dụ: <i>"Đánh dấu ABC-12 là nhiệm vụ quan trọng"</i>,
@@ -392,17 +413,24 @@ let SCRUM = null;
 const isoDay = t => t ? t.replace("T", " ").slice(0, 16) : "";
 function pdfReport(v) {
   if (v === "important") {
-    const all = (IMP && IMP.items) || [], hide = $("#impOpen").checked, items = all.filter(i => !(hide && i.done));
-    const open = all.filter(i => !i.done), cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
-    return {title: "Nhiệm vụ quan trọng", subtitle: hide ? "Chỉ việc chưa xong" : "Gồm cả việc đã xong",
-      summary: [["Đang mở", open.length], ["Đến giờ nhắc", cnt(/ĐẾN GIỜ NHẮC/)], ["Quá hạn", cnt(/QUÁ HẠN/)], ["Sắp đến hạn", cnt(/Sắp đến hạn/)],
-                ["Chưa giao", cnt(/CHƯA GIAO/)], ["Đã xong", all.length - open.length]],
-      source: "Nhiệm vụ quan trọng" + (IMP && IMP.refreshed_at ? " · dữ liệu Jira lúc " + isoDay(IMP.refreshed_at) : ""),
-      sections: [{columns: ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn / nhắc", "Cảnh báo", "Ghi chú"], flags_col: 6,
-        rows: items.map(i => [String(i.id), (i.key ? i.key + " " : "") + (i.summary || i.text || ""), i.assignee || "",
-          i.key ? (i.status || "") : (i.done ? "Xong" : "Đang mở"), i.duedate || "",
-          [i.manual ? "thêm tay" : "", ...i.sources.map(r => "quy tắc " + r), i.remind ? "⏰ " + i.remind.desc : ""].filter(Boolean).join(", "),
-          i.flags, i.note || ""])}]};
+    const all = (IMP && IMP.items) || [], items = impFiltered(), open = all.filter(i => !i.done), st = k => open.filter(i => i.due_state === k).length;
+    const LBL = {overdue: "Quá hạn", soon: "Sắp đến hạn", later: "Chưa đến hạn", nodate: "Không có hạn"};
+    const sub = [IMPV.hideDone ? "Chỉ việc chưa xong" : "Gồm cả việc đã xong",
+                 IMPV.due.length < 4 && "Hạn: " + IMPV.due.map(k => LBL[k]).join(", "),
+                 IMPV.sort !== "added" && "Sắp xếp: " + $("#impSort").selectedOptions[0].textContent.toLowerCase()].filter(Boolean).join(" · ");
+    const cmt = i => i.last_comment ? `${i.last_comment.author_name || i.last_comment.author || ""} (${(i.last_comment.created || "").slice(8, 10)}/${(i.last_comment.created || "").slice(5, 7)} ${(i.last_comment.created || "").slice(11, 16)}): ${i.last_comment.body}` : "";
+    const toRow = i => [String(i.id), (i.key ? i.key + " " : "") + (i.summary || i.text || "") + ([i.note, i.remind && "⏰ " + i.remind.desc].filter(Boolean).length ? "\n" + [i.note, i.remind && "⏰ " + i.remind.desc].filter(Boolean).join(" · ") : ""),
+                        i.assignee || "", i.key ? (i.status || "") : (i.done ? "Xong" : "Đang mở"), i.duedate || "", i.source_label || "", cmt(i), i.flags];
+    const cols = ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn", "Comment mới nhất", "Cảnh báo"];
+    let sections;
+    if (IMPV.sort === "assignee") {
+      const groups = [...new Set(items.map(whoGroup))];
+      sections = groups.map(g => ({heading: "Người làm: " + g, columns: cols, flags_col: 7, rows: items.filter(i => whoGroup(i) === g).map(toRow)}));
+    } else sections = [{columns: cols, flags_col: 7, rows: items.map(toRow)}];
+    return {title: "Nhiệm vụ quan trọng", subtitle: sub,
+      summary: [["Hiển thị", items.length], ["Quá hạn", st("overdue")], [`Sắp đến hạn (≤ ${IMP.soon_days ?? 7} ngày)`, st("soon")],
+                ["Chưa đến hạn", st("later")], ["Không có hạn", st("nodate")], ["Đã xong", all.length - open.length]],
+      source: "Nhiệm vụ quan trọng" + (IMP && IMP.refreshed_at ? " · dữ liệu Jira lúc " + isoDay(IMP.refreshed_at) : ""), sections};
   }
   if (v === "monitor") {
     const all = (REPORT && REPORT.issues) || [], items = monFiltered();
@@ -811,29 +839,83 @@ async function loadImportant() {
   catch (e) { if (e.message !== "401") $("#impBody").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   impTimer = setTimeout(() => { if (impVisible()) loadImportant(); }, 30000);   // quy tắc chạy nền, tab tự làm mới
 }
+/* Lọc theo hạn + sắp xếp (giống important.select phía máy chủ); lựa chọn nhớ trong localStorage */
+const IMPV = Object.assign({sort: "added", due: ["overdue", "soon", "later", "nodate"], hideDone: true},
+                           JSON.parse(localStorage.getItem("impView") || "{}"));
+function saveImpView() { localStorage.setItem("impView", JSON.stringify(IMPV)); }
+function syncImpCtl() {
+  $("#impSort").value = IMPV.sort; $("#impOpen").checked = IMPV.hideDone;
+  document.querySelectorAll("#impDue input").forEach(x => x.checked = IMPV.due.includes(x.value));
+}
+const dueKey = i => i.duedate || "9999-12-31";
+function impFiltered() {
+  const all = (IMP && IMP.items) || [];
+  const xs = all.filter(i => !(IMPV.hideDone && i.done) && IMPV.due.includes(i.due_state || "nodate"));
+  if (IMPV.sort === "due") xs.sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.id - b.id);
+  if (IMPV.sort === "assignee") xs.sort((a, b) => (!a.assignee) - (!b.assignee) || (a.assignee || "").toLowerCase().localeCompare((b.assignee || "").toLowerCase())
+                                            || dueKey(a).localeCompare(dueKey(b)) || a.id - b.id);
+  return xs;
+}
+const whoGroup = i => i.assignee || (i.key ? "(chưa giao)" : "(việc ngoài Jira)");
+const dmy = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "";
+function dueCell(i) {
+  if (!i.duedate) return '<span class="muted">—</span>';
+  const n = i.days_left, st = i.done ? "" : i.due_state;
+  const hint = i.done || n == null ? "" : n < 0 ? `quá ${-n} ngày` : n === 0 ? "hôm nay" : n === 1 ? "ngày mai" : `còn ${n} ngày`;
+  return `${dmy(i.duedate)}${hint ? `<span class="dl ${st === "overdue" ? "bad" : st === "soon" ? "warn" : "muted"}">${hint}</span>` : ""}`;
+}
+function cmtCell(i) {
+  if (!i.key) return "";
+  const c = i.last_comment;
+  if (!c) return '<span class="muted">Chưa có comment</span>';
+  const when = c.created ? `${c.created.slice(8, 10)}/${c.created.slice(5, 7)} ${c.created.slice(11, 16)}` : "";
+  const short = c.body.length > 220 ? c.body.slice(0, 220) + "…" : c.body;
+  return `<div class="cmt" title="${esc(c.body)}"><span class="who">${esc(c.author_name || c.author || "")}</span> <span class="muted">${esc(when)}</span><div class="body">${esc(short)}</div></div>`;
+}
 function renderImportant() {
-  const all = IMP.items || [], hide = $("#impOpen").checked;
-  const items = all.filter(i => !(hide && i.done));
-  const open = all.filter(i => !i.done), cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
-  $("#impStats").innerHTML = [[open.length, "Đang mở"], [cnt(/ĐẾN GIỜ NHẮC/), "Đến giờ nhắc"], [cnt(/QUÁ HẠN/), "Quá hạn"], [cnt(/Sắp đến hạn/), "Sắp đến hạn"],
-    [cnt(/CHƯA GIAO/), "Chưa giao"], [all.length - open.length, "Đã xong"]]
-    .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
-  $("#impInfo").textContent = IMP.refreshed_at ? "Cập nhật lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16) : "";
+  syncImpCtl();
+  $("#impSoon").textContent = `(≤ ${IMP.soon_days ?? 7} ngày)`;
+  const all = IMP.items || [], items = impFiltered();
+  const open = all.filter(i => !i.done), st = k => open.filter(i => i.due_state === k).length, cnt = re => open.filter(i => i.flags.some(f => re.test(f))).length;
+  $("#impStats").innerHTML = [[open.length, "Đang mở"], [st("overdue"), "Quá hạn", "overdue"], [st("soon"), `Sắp đến hạn (≤ ${IMP.soon_days ?? 7} ngày)`, "soon"],
+    [st("later"), "Chưa đến hạn", "later"], [cnt(/ĐẾN GIỜ NHẮC/), "Đến giờ nhắc"], [all.length - open.length, "Đã xong"]]
+    .map(([n, l, k]) => `<div class="stat${k ? " click" : ""}"${k ? ` data-only="${k}" title="Chỉ hiện việc ${esc(l.toLowerCase())}"` : ""}><b>${n}</b><span>${esc(l)}</span></div>`).join("");
+  $("#impInfo").textContent = [IMP.refreshed_at && "Cập nhật lúc " + IMP.refreshed_at.replace("T", " ").slice(0, 16),
+                               items.length !== all.length && `hiện ${items.length}/${all.length} việc`].filter(Boolean).join(" · ");
   const base = (me.jira_url || "").replace(/\/$/, "");
-  $("#impBody").innerHTML = items.length ? `<table class="mon"><thead><tr><th>#</th><th>Nhiệm vụ</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Nguồn</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
-    items.map(i => `<tr class="${i.done ? "isdone" : ""}">
+  let lastGroup = null;
+  const row = i => {
+    let g = "";
+    if (IMPV.sort === "assignee" && whoGroup(i) !== lastGroup) {
+      lastGroup = whoGroup(i);
+      g = `<tr class="grp"><td colspan="9">Người làm: ${esc(lastGroup)} <span class="muted">(${items.filter(x => whoGroup(x) === lastGroup).length})</span></td></tr>`;
+    }
+    const src = i.source_label || "", detail = src.replace(/^Jira( · )?/, "").replace(/^Thêm thủ công /, "");
+    return g + `<tr class="${i.done ? "isdone" : ""}">
       <td data-l="#">${i.id}</td>
       <td data-l="Nhiệm vụ">${i.key ? `<a class="key" href="${esc(base)}/browse/${esc(i.key)}" target="_blank" rel="noopener">${esc(i.key)}</a> ` : ""}${esc(i.summary || i.text || "")}
-        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ""}</td>
+        ${i.note ? `<div class="note">${esc(i.note)}</div>` : ""}${i.remind ? `<div><span class="src" title="Lịch nhắc (tab Tự động hoá)">⏰ ${esc(i.remind.desc)}${i.remind.enabled === false ? " · tắt" : ""}</span></div>` : ""}</td>
       <td data-l="Người làm">${esc(i.assignee || (i.key ? "—" : ""))}</td>
       <td data-l="Trạng thái" class="nowrap">${i.key ? esc(i.status || "") : (i.done ? "Xong" : "Đang mở")}${i.priority ? `<div class="muted">${esc(i.priority)}</div>` : ""}</td>
-      <td data-l="Hạn" class="nowrap">${esc(i.duedate || "")}</td>
-      <td data-l="Nguồn">${i.manual ? '<span class="src">thêm tay</span>' : ""}${i.sources.map(r => `<span class="src">quy tắc ${esc(r)}</span>`).join("")}${i.remind ? `<span class="src" title="Lịch nhắc (tab Tự động hoá)">⏰ ${esc(i.remind.desc)}${i.remind.enabled === false ? " · tắt" : ""}</span>` : ""}</td>
+      <td data-l="Hạn" class="nowrap">${dueCell(i)}</td>
+      <td data-l="Nguồn"><span class="org ${i.origin === "jira" ? "jira" : "manual"}">${i.origin === "jira" ? "Jira" : "Thêm thủ công"}</span>${detail ? `<div class="muted">${esc(detail)}</div>` : ""}</td>
+      <td data-l="Comment mới nhất">${cmtCell(i)}</td>
       <td data-l="Cảnh báo">${i.flags.map(f => `<span class="flag ${/QUÁ HẠN|KHÔNG TÌM THẤY|CHƯA GIAO|ĐẾN GIỜ NHẮC/.test(f) ? "bad" : /Vừa đổi/.test(f) ? "good" : ""}">${esc(f)}</span>`).join("")}</td>
-      <td style="white-space:nowrap">${i.remind && i.remind.fired_at && !i.done ? `<button class="ask-btn" data-iop="ack" data-id="${i.id}">Để sau</button> ` : ""}${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`).join("") + "</tbody></table>"
-    : `<p class="muted">${all.length ? "Mọi nhiệm vụ đều đã xong." : 'Chưa có nhiệm vụ quan trọng. Thêm bằng chat, ví dụ: <i>"Đánh dấu ABC-12 là quan trọng"</i>, hoặc tạo quy tắc tự cập nhật ở tab <a href="#" data-goto="auto">Tự động hoá</a>.'}</p>`;
+      <td style="white-space:nowrap">${i.remind && i.remind.fired_at && !i.done ? `<button class="ask-btn" data-iop="ack" data-id="${i.id}">Để sau</button> ` : ""}${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`;
+  };
+  $("#impBody").innerHTML = items.length ? `<table class="mon"><thead><tr><th>#</th><th>Nhiệm vụ</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Nguồn</th><th>Comment mới nhất</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
+    items.map(row).join("") + "</tbody></table>"
+    : `<p class="muted">${!all.length ? 'Chưa có nhiệm vụ quan trọng. Thêm bằng chat, ví dụ: <i>"Đánh dấu ABC-12 là quan trọng"</i>, hoặc tạo quy tắc tự cập nhật ở tab <a href="#" data-goto="auto">Tự động hoá</a>.'
+        : !IMPV.due.length ? "Hãy tích ít nhất một mục ở phần Hiển thị." : "Không có việc nào khớp bộ lọc."}</p>`;
 }
-$("#impOpen").onchange = () => IMP && renderImportant();
+$("#impOpen").onchange = e => { IMPV.hideDone = e.target.checked; saveImpView(); IMP && renderImportant(); };
+$("#impSort").onchange = e => { IMPV.sort = e.target.value; saveImpView(); IMP && renderImportant(); };
+$("#impDue").onchange = () => { IMPV.due = [...document.querySelectorAll("#impDue input:checked")].map(x => x.value); saveImpView(); IMP && renderImportant(); };
+$("#impStats").onclick = e => {      // bấm ô Quá hạn / Sắp đến hạn / Chưa đến hạn: chỉ hiện nhóm đó; bấm lại: hiện tất cả
+  const t = e.target.closest("[data-only]"); if (!t) return;
+  IMPV.due = IMPV.due.length === 1 && IMPV.due[0] === t.dataset.only ? ["overdue", "soon", "later", "nodate"] : [t.dataset.only];
+  saveImpView(); renderImportant();
+};
 $("#impBody").onclick = async e => {
   const b = e.target.closest("[data-iop]"); if (!b) return;
   b.disabled = true;

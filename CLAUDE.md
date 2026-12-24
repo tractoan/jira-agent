@@ -51,4 +51,4 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
 cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên **mọi** phiên bản
-3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.21).
+3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.22).

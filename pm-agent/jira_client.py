@@ -292,18 +292,19 @@ class JiraClient:
         return r.json() if r.content else {}
 
     # ---------- Đọc ----------
-    def search(self, jql: str, max_results: int = 50) -> list[dict]:
-        """Tìm theo JQL, tự lấy nhiều trang (Jira trả tối đa ~100 issue mỗi trang)."""
+    def search(self, jql: str, max_results: int = 50, with_comment: bool = False) -> list[dict]:
+        """Tìm theo JQL, tự lấy nhiều trang (Jira trả tối đa ~100 issue mỗi trang).
+        with_comment=True: lấy thêm comment mới nhất của từng issue (last_comment) — nặng hơn, chỉ dùng khi cần."""
         out, start = [], 0
         sf = self.sprint_field()
         while len(out) < max_results:
             data = self._req("POST", "/search", json={
                 "jql": jql, "startAt": start, "maxResults": min(100, max_results - len(out)),
                 "fields": ["summary", "status", "assignee", "priority", "duedate", "updated", "issuetype", "project",
-                           "components", "labels"] + ([sf] if sf else []),
+                           "components", "labels"] + ([sf] if sf else []) + (["comment"] if with_comment else []),
             })
             batch = data.get("issues", [])
-            out += [self._slim(i, sf) for i in batch]
+            out += [{**self._slim(i, sf), **({"last_comment": self.last_comment(i)} if with_comment else {})} for i in batch]
             self.last_total = data.get("total", len(out))
             start += len(batch)
             if not batch or start >= self.last_total:
@@ -319,10 +320,24 @@ class JiraClient:
         out["description"] = (f.get("description") or "")[:2000]
         out["reporter"] = (f.get("reporter") or {}).get("name")
         out["comments"] = [
-            {"author": c["author"]["name"], "created": c["created"], "body": c["body"][:500]}
+            {"author": c["author"]["name"], "author_name": c["author"].get("displayName"), "created": c["created"],
+             "body": c["body"][:500]}
             for c in (f.get("comment") or {}).get("comments", [])[-5:]
         ]
+        out["last_comment"] = self.last_comment(i)
         return out
+
+    @staticmethod
+    def last_comment(i: dict) -> dict | None:
+        """Comment mới nhất của issue (theo thời điểm tạo): người viết, thời điểm (YYYY-MM-DDTHH:MM), nội dung rút gọn."""
+        cs = ((i.get("fields") or {}).get("comment") or {}).get("comments") or []
+        if not cs:
+            return None
+        c = max(cs, key=lambda x: x.get("created") or "")
+        a = c.get("author") or {}
+        body = " ".join((c.get("body") or "").split())
+        return {"author": a.get("name"), "author_name": a.get("displayName") or a.get("name"),
+                "created": (c.get("created") or "")[:16], "body": body[:600] + ("…" if len(body) > 600 else "")}
 
     def find_users(self, query: str) -> list[dict]:
         # Jira 7.x dùng tham số `username` (khớp theo username, tên hiển thị, email)

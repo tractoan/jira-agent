@@ -40,7 +40,8 @@ _DOING = re.compile(r"progress|review|testing|đang|doing", re.I)
 _WEIGHTS = {"#": .35, "id": .45, "mã": .8, "issue": .8, "tiêu đề": 3.0, "nhiệm vụ": 3.0, "loại": .7, "trạng thái": 1.05,
             "người làm": 1.35, "ưu tiên": .75, "hạn": 1.25, "sprint": 1.1, "cảnh báo": 2.6, "commit": .9, "pr": .9,
             "nguồn / nhắc": 1.6, "ghi chú": 1.6, "pi": .45, "iteration": .8, "bắt đầu": 1.25, "kết thúc": 1.25,
-            "vs": 1, "pm": 1.6, "project": .9, "kênh": 1.1, "số việc": .6}
+            "vs": 1, "pm": 1.6, "project": .9, "kênh": 1.1, "số việc": .6, "nguồn": 1.25,
+            "comment mới nhất": 2.8}
 
 
 # ---------------- lưu trữ ----------------

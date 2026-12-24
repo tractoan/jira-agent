@@ -1516,20 +1516,18 @@ _KEY_RX = re.compile(r"^[A-Z][A-Z0-9_]+-\d+$")
 
 
 def _imp_item(it: dict) -> dict:
-    s = it.get("snap") or {}
-    out = {"id": it["id"], "nhiệm_vụ": important.fmt(it)}
-    if it.get("sources"):
-        out["từ_quy_tắc"] = it["sources"]
-    if it.get("manual"):
-        out["thêm_tay"] = True
-    if s.get("status_category") == "done" or it.get("done"):
+    out = {"id": it["id"], "nhiệm_vụ": important.fmt(it), "nguồn": important.source(it)["label"],
+           "hạn": important.DUE_STATES[important.due_state(it)]}
+    if important.comment_text(it):
+        out["comment_mới_nhất"] = important.comment_text(it, 300)
+    if important.is_done(it):
         out["đã_xong"] = True
     return out
 
 
-def important_list(only_open: bool = False) -> dict:
+def important_list(only_open: bool = False, due=None, sort: str | None = None) -> dict:
     d = important.data()
-    items = [it for it in d["items"] if not (only_open and important.is_done(it))]
+    items = important.select(d["items"], _as_list(due), sort, only_open)
     return {"count": len(items), "items": [_imp_item(it) for it in items[:100]],
             "rules": [{"id": r["id"], "name": r.get("name"), "mô_tả": important.describe(r), "bật": r.get("enabled", True),
                        "lần_chạy_gần_nhất": r.get("last_run"), "số_việc": r.get("last_count"),
@@ -1553,7 +1551,7 @@ def important_add(issues=None, text: str | None = None, jql: str | None = None, 
         except Exception as e:
             missing.append(f"{k}: {e}")
     if jql:
-        found += jira.search(jql, int(max_items or 30))
+        found += jira.search(jql, int(max_items or 30), with_comment=True)
     out = {"saved": "important.json"}
     if found:
         added, existed = important.add_issues(found, note)
@@ -1766,7 +1764,7 @@ def _report_by() -> str:
 def export_pdf(report: str = "issues", title: str | None = None, project: str | None = None, product: str | None = None,
                team: str | None = None, assignee=None, sprint: str | None = None, jql: str | None = None,
                status: str = "open", group_by: str | None = None, max_issues: int = 300,
-               columns=None, rows=None, summary=None, note: str | None = None) -> dict:
+               columns=None, rows=None, summary=None, note: str | None = None, due=None, sort: str | None = None) -> dict:
     """Tạo FILE PDF (tải tại /export/<id>.pdf). report: issues | monitor | important | sprint | table."""
     import exports
     kind = (report or "issues").lower()
@@ -1821,27 +1819,35 @@ def export_pdf(report: str = "issues", title: str | None = None, project: str | 
 
     elif kind == "important":
         d = important.data()
-        items = [it for it in d["items"] if status != "open" or not important.is_done(it)]
-        cols = ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn / nhắc", "Cảnh báo", "Ghi chú"]
+        dues = [x for x in _as_list(due) if x in important.DUE_STATES]
+        items = important.select(d["items"], dues, sort or ("assignee" if group_by == "assignee" else None), status == "open")
+        cols = ["#", "Nhiệm vụ", "Người làm", "Trạng thái", "Hạn", "Nguồn", "Comment mới nhất", "Cảnh báo"]
         data = []
         for it in items:
             s = it.get("snap") or {}
-            src = (["thêm tay"] if it.get("manual") else []) + [f"quy tắc {x}" for x in it.get("sources", [])] + (
-                [f"⏰ {important.describe_remind(it['remind'])}"] if it.get("remind") else [])
             g = {"assignee": _who(s.get("assignee")) if it.get("key") else "(việc ngoài Jira)",
                  "status": s.get("status") or ("Xong" if it.get("done") else "Đang mở"),
                  "priority": s.get("priority"), "project": it["key"].split("-")[0] if it.get("key") else "(ngoài Jira)",
                  "sprint": (s.get("sprint") or {}).get("name") if isinstance(s.get("sprint"), dict) else None,
                  "type": s.get("type")}.get(group_by or "")
-            data.append((g, [it["id"], (f"{it['key']} " if it.get("key") else "") + (s.get("summary") or it.get("text") or ""),
+            task = (f"{it['key']} " if it.get("key") else "") + (s.get("summary") or it.get("text") or "")
+            extra = [x for x in (it.get("note"), f"⏰ {important.describe_remind(it['remind'])}" if it.get("remind") else None) if x]
+            data.append((g, [it["id"], task + ("\n" + " · ".join(extra) if extra else ""),
                              _who(s.get("assignee")) if it.get("key") else "", s.get("status") or ("Xong" if it.get("done") else "Đang mở"),
-                             s.get("duedate") or "", ", ".join(src), important.flags(it), it.get("note") or ""]))
-        r.update(title=title or "Nhiệm vụ quan trọng", subtitle="Chỉ việc chưa xong" if status == "open" else "Gồm cả việc đã xong",
-                 summary=[["Nhiệm vụ", len(items)], ["Có cảnh báo", sum(1 for _, x in data if x[6])],
-                          ["Có lịch nhắc", sum(1 for it in items if it.get("remind"))]],
-                 source="important.json" + (f" · dữ liệu Jira lúc {d['refreshed_at'][:16].replace('T', ' ')}" if d.get("refreshed_at") else ""))
-        for g, rs in _group(data, group_by):
-            r["sections"].append({"heading": gtitle(g), "columns": cols, "rows": rs, "flags_col": 6})
+                             s.get("duedate") or "", important.source(it)["label"], important.comment_text(it, 400), important.flags(it)]))
+        sub = ["Chỉ việc chưa xong" if status == "open" else "Gồm cả việc đã xong"]
+        if dues:
+            sub.append("Hạn: " + ", ".join(important.DUE_STATES[x] for x in dues))
+        if sort in important.SORTS and sort != "added":
+            sub.append("Sắp xếp: " + important.SORTS[sort][0].lower() + important.SORTS[sort][1:])
+        states = [important.due_state(it) for it in items if not important.is_done(it)]
+        r.update(title=title or "Nhiệm vụ quan trọng", subtitle=" · ".join(sub),
+                 summary=[["Nhiệm vụ", len(items)], ["Quá hạn", states.count("overdue")],
+                          [f"Sắp đến hạn (≤ {important.soon_days()} ngày)", states.count("soon")],
+                          ["Chưa đến hạn", states.count("later")], ["Có cảnh báo", sum(1 for _, x in data if x[7])]],
+                 source="Nhiệm vụ quan trọng" + (f" · dữ liệu Jira lúc {d['refreshed_at'][:16].replace('T', ' ')}" if d.get("refreshed_at") else ""))
+        for g, rs in _group(data, group_by) if group_by and group_by != "none" else [(None, [x for _, x in data])]:
+            r["sections"].append({"heading": gtitle(g), "columns": cols, "rows": rs, "flags_col": 7})
 
     elif kind == "sprint":
         sp = resolve_sprint(sprint or "hiện tại", project)
@@ -1995,8 +2001,12 @@ TOOLS = {
     "important_list": {
         "fn": important_list, "write": False,
         "desc": "Xem danh sách NHIỆM VỤ QUAN TRỌNG của người dùng (tab 'Nhiệm vụ quan trọng'): từng việc kèm trạng thái, "
-                "người làm, hạn, cảnh báo; và các quy tắc tự cập nhật (id w1, w2...).",
-        "params": {"only_open": ("boolean", "Chỉ việc chưa xong", False)},
+                "người làm, hạn, nguồn (Jira / thêm thủ công), comment mới nhất trên Jira, cảnh báo; và các quy tắc tự cập nhật "
+                "(id w1, w2...). Lọc theo hạn: 'việc quá hạn' -> due=['overdue']; 'sắp đến hạn' (trong 1 tuần) -> ['soon']; "
+                "'chưa đến hạn' -> ['later']; 'không có hạn' -> ['nodate']. Sắp xếp: sort=due (theo thời hạn) / assignee (theo người làm).",
+        "params": {"only_open": ("boolean", "Chỉ việc chưa xong", False),
+                   "due": ("array", "overdue / soon / later / nodate (bỏ trống = tất cả)", False),
+                   "sort": ("string", "added (mặc định) / due / assignee", False)},
     },
     "important_add": {
         "fn": important_add, "write": False, "refresh_prompt": True,
@@ -2073,7 +2083,9 @@ TOOLS = {
                    "columns": ("array", "report=table: tên cột", False),
                    "rows": ("array", "report=table: mỗi hàng một chuỗi, ô cách nhau ' | '", False),
                    "summary": ("array", "report=table: số liệu tóm tắt dạng 'Nhãn: giá trị'", False),
-                   "note": ("string", "Ghi chú in ở đầu trang", False)},
+                   "note": ("string", "Ghi chú in ở đầu trang", False),
+                   "due": ("array", "report=important: lọc hạn overdue / soon / later / nodate", False),
+                   "sort": ("string", "report=important: added / due / assignee", False)},
     },
     "resolve_member": {
         "fn": resolve_member_tool, "write": False,

@@ -215,9 +215,15 @@ Nhắc lặp lại cho tới khi bấm Xong. Máy tắt đúng giờ thì khi b�
 Việc bạn đã bỏ sẽ không bị quy tắc thêm lại; muốn theo dõi lại thì thêm tay.
 
 **Trên tab:**
-- số liệu: đang mở, quá hạn, sắp đến hạn, chưa giao;
-- bảng việc kèm nguồn (thêm tay / quy tắc w1) và cờ cảnh báo, gồm cả "Vừa đổi: In Progress → Review";
-- tab tự tải lại 30 giây một lần.
+- **Sắp xếp**: theo thứ tự thêm, theo **thời hạn** (gần nhất trước, việc không có hạn xuống cuối), hoặc theo **người làm** (A → Z, có dòng tiêu đề cho từng người; việc chưa giao và việc ngoài Jira ở cuối).
+- **Hiển thị** (tích một hoặc nhiều): *Quá hạn*, *Sắp đến hạn* (trong 1 tuần, đổi bằng `IMPORTANT_SOON_DAYS`), *Chưa đến hạn* (xa hơn 1 tuần), *Không có hạn*; cùng ô "Ẩn việc đã xong". Bấm ô số liệu *Quá hạn* / *Sắp đến hạn* / *Chưa đến hạn* để chỉ xem nhóm đó, bấm lại để xem tất cả. Lựa chọn được nhớ cho lần sau.
+- Cột **Hạn** ghi thêm "quá 3 ngày" / "hôm nay" / "còn 4 ngày".
+- Cột **Nguồn**: **Jira** (kèm *thêm thủ công* nếu bạn tự thêm, *tự cập nhật w1* nếu do quy tắc đưa vào) hoặc **Thêm thủ công** (việc ngoài Jira).
+- Cột **Comment mới nhất**: người viết, thời điểm và nội dung comment mới nhất trên Jira (rê chuột để xem đủ), cập nhật mỗi lần làm mới từ Jira.
+- Cờ cảnh báo, gồm cả "Vừa đổi: In Progress → Review"; tab tự tải lại 30 giây một lần.
+- **⬇ Tải PDF** theo đúng sắp xếp và bộ lọc đang chọn (sắp xếp theo người làm thì mỗi người một bảng).
+
+Trong chat cũng lọc / sắp xếp được: *"Nhiệm vụ quan trọng nào quá hạn?"*, *"Việc quan trọng sắp đến hạn trong tuần, xếp theo người làm"*, *"Xuất pdf nhiệm vụ quan trọng quá hạn và sắp đến hạn"*.
 
 Các quy tắc tự cập nhật nằm ở tab **Tự động hoá** (thêm bằng form hoặc chat; Chạy ngay / Tắt / Xoá). Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
 
