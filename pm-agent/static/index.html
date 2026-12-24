@@ -536,9 +536,9 @@ const SUGGEST = {
   dev: ["Hôm nay tôi cần làm gì?", "Việc nào của tôi sắp đến hạn?",
         "PR của tôi đang chờ review", "Việc nào của tôi đã merge nhưng chưa chuyển Done?"],
 };
-// PERFORMANCE_WARNINGS=false: thay gợi ý xếp hạng / so sánh người bằng gợi ý theo việc
+// Cảnh báo hiệu suất cá nhân mặc định tắt (PERFORMANCE_WARNINGS=true mới bật): thay gợi ý xếp hạng người bằng gợi ý theo việc
 const SUGGEST_NO_PERF = {"Nhóm mình hôm nay có ai đang kẹt không?": "Việc nào của nhóm đang đứng yên, chưa có commit?"};
-const perfOn = () => !me.ui || me.ui.perf_warnings !== false;
+const perfOn = () => !!(me.ui && me.ui.perf_warnings === true);      // mặc định tắt
 function setChips(role) {
   $("#chips").innerHTML = (SUGGEST[role] || SUGGEST.lead).map(s => perfOn() ? s : (SUGGEST_NO_PERF[s] || s)).map(s => `<button>${esc(s)}</button>`).join("");
 }

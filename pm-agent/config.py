@@ -131,9 +131,9 @@ UI_SHOW_MONITOR = _get("UI_SHOW_MONITOR", "")
 
 
 def perf_warnings() -> bool:
-    """PERFORMANCE_WARNINGS=false: tắt mọi cảnh báo / so sánh / xếp hạng hiệu suất THEO TỪNG NGƯỜI
-    (ai quá hạn nhiều nhất, ai đang kẹt, số cảnh báo của từng người...). Cờ trên từng việc vẫn giữ."""
-    return _get("PERFORMANCE_WARNINGS", "true").strip().lower() not in ("0", "false", "no", "off", "tắt", "tat", "không", "khong")
+    """Cảnh báo / so sánh / xếp hạng hiệu suất THEO TỪNG NGƯỜI (ai quá hạn nhiều nhất, ai đang kẹt, số cảnh báo của
+    từng người...). MẶC ĐỊNH TẮT: chỉ bật khi PERFORMANCE_WARNINGS=true. Cờ trên từng việc luôn giữ."""
+    return _get("PERFORMANCE_WARNINGS", "false").strip().lower() in ("1", "true", "yes", "on", "bật", "bat", "có", "co")
 
 # --- Confluence (lịch sprint) ---
 CONFLUENCE_URL = _get("CONFLUENCE_URL", "").rstrip("/")            # vd http://confluence.local:8090 (tự suy từ link trang nếu trống)
