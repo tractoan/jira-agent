@@ -1618,22 +1618,123 @@ def _projects_of(query: str) -> tuple[list[str], str]:
         try:
             k = resolve_project(query)
             return [k], f"project {k}"
-        except ResolveError:
+        except ResolveError as e:
             v = vsm.get(query) or vsm.get(bare)
             if not v or not v.get("projects"):
-                raise
+                # gợi ý cả project lẫn value stream gần giống để người dùng bấm chọn
+                cands = [c for c in (e.payload.get("candidates") or []) if isinstance(c, dict)][:6]
+                vs_ranked = sorted(((x, directory._score(bare, [x["name"], x.get("code") or "", *x.get("aliases", [])], set()))
+                                    for x in vsm.all_vs() if x.get("projects")), key=lambda t: -t[1])
+                cands += [{"key": "VS " + x["name"], "name": f"value stream ({', '.join(x['projects'])})", "score": round(sc, 2)}
+                          for x, sc in vs_ranked[:3] if sc >= 0.3]
+                raise ResolveError({"error": f"Không chắc '{query}' là project hay value stream nào. Chọn một trong các gợi ý.",
+                                    "candidates": cands or e.payload.get("candidates")}) from None
     if not v.get("projects"):
         raise ResolveError({"error": f"VS {v['name']} chưa khai báo project (vs_update add_projects)"})
     return v["projects"], f"VS {v['name']}" + (f" ({', '.join(v['projects'])})" if len(v["projects"]) > 1 or v["projects"][0] != v["name"] else "")
 
 
-def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[str, str]:
-    """Ghép JQL của quy tắc + mô tả phạm vi. project có thể là mã / tên project hoặc tên value stream."""
-    parts, scope, order = [], [], ""
-    if jql:
-        m = re.search(r"\border\s+by\b", jql, re.I)
+# ---------- điều kiện quy tắc: tiếng Việt tự nhiên (gần đúng) -> JQL ----------
+_JQL_LIKE = re.compile(r"(!=|<=|>=|[=~<>]|\b(in|is|was|not)\s*\(|\bis\s+(not\s+)?empty\b|\border\s+by\b|\b(and|or)\b\s+\w+\s*(=|~|in\b))", re.I)
+
+# (mẫu trên chuỗi đã bỏ dấu, JQL, nhãn hiển thị). Mẫu dài / cụ thể đặt trước.
+_COND_RULES = [
+    (r"(uu tien )?(cao nhat|khan cap|khan|highest|blocker|critical)", "priority = Highest", "ưu tiên cao nhất"),
+    (r"(uu tien )?(rat )?cao|high|gap|quan trong", "priority in (Highest, High)", "ưu tiên cao"),
+    (r"(uu tien )?(trung binh|binh thuong|medium|normal)", "priority = Medium", "ưu tiên trung bình"),
+    (r"(uu tien )?(thap|low|lowest)", "priority in (Low, Lowest)", "ưu tiên thấp"),
+    (r"(da )?(qua han|tre han|tre hen|overdue|het han)", "duedate < startOfDay()", "quá hạn"),
+    (r"(sap|gan) (den |toi )?han|den han tuan nay|trong tuan|tuan nay", "duedate >= startOfDay() AND duedate <= endOfDay(7d)", "đến hạn trong 7 ngày tới"),
+    (r"den han hom nay|han hom nay|hom nay", "duedate >= startOfDay() AND duedate <= endOfDay()", "đến hạn hôm nay"),
+    (r"(khong|chua) co han|khong han", "duedate is EMPTY", "không có hạn"),
+    (r"co han", "duedate is not EMPTY", "có hạn"),
+    (r"chua (duoc )?giao|chua co nguoi( lam)?|khong ai lam|unassigned", "assignee is EMPTY", "chưa giao người làm"),
+    (r"da (duoc )?giao|co nguoi lam", "assignee is not EMPTY", "đã giao người làm"),
+    (r"(cua|giao cho) (toi|minh|em)|viec cua toi|cua toi", "assignee = currentUser()", "việc của tôi"),
+    (r"dang (lam|xu ly|thuc hien|lam do)|in progress|doing", 'statusCategory = "In Progress"', "đang làm"),
+    (r"chua (lam|bat dau)|to do|todo|moi tao|open", 'statusCategory = "To Do"', "chưa làm"),
+    (r"bug|loi|defect", "issuetype = Bug", "loại Bug"),
+    (r"story|user story|tinh nang", "issuetype = Story", "loại Story"),
+    (r"epic", "issuetype = Epic", "loại Epic"),
+    (r"sub ?task|viec con", "issuetype in subTaskIssueTypes()", "việc con"),
+    (r"task|cong viec", "issuetype = Task", "loại Task"),
+    (r"sprint (hien tai|nay|dang chay)|trong sprint", "sprint in openSprints()", "trong sprint đang chạy"),
+    (r"(khong|chua) (thuoc|co|vao) sprint|backlog", "sprint is EMPTY", "chưa vào sprint (backlog)"),
+]
+
+
+def _condition_jql(text: str | None) -> tuple[str | None, list[str]]:
+    """Đổi điều kiện gõ tự nhiên (vd 'ưu tiên cao, quá hạn, của Lan, sprint hiện tại') thành JQL.
+    Câu đã là JQL thì giữ nguyên. Trả (jql | None, [nhãn đã hiểu]). Cụm không hiểu -> ResolveError kèm gợi ý."""
+    text = (text or "").strip()
+    if not text:
+        return None, []
+    if _JQL_LIKE.search(text):
+        return text, [f"JQL: {text}"]
+    parts, labels, unknown = [], [], []
+    for raw in re.split(r"\s*(?:,|;|\+|\n|\bvà\b|\bva\b|\band\b|\bvoi\b|\bvới\b)\s*", text, flags=re.I):
+        q = _norm(raw)
+        if not q:
+            continue
+        m = re.fullmatch(r"(?:trong|den han trong|han trong|sap den han trong) (\d+) ngay(?: toi)?", q)
         if m:
-            jql, order = jql[:m.start()].strip(), jql[m.start():].strip()
+            parts.append(f"duedate >= startOfDay() AND duedate <= endOfDay({int(m.group(1))}d)")
+            labels.append(f"đến hạn trong {m.group(1)} ngày tới")
+            continue
+        m = re.fullmatch(r"(?:cap nhat|thay doi|sua) (?:trong )?(\d+) ngay(?: qua| gan day)?", q)
+        if m:
+            parts.append(f"updated >= -{int(m.group(1))}d")
+            labels.append(f"cập nhật trong {m.group(1)} ngày qua")
+            continue
+        m = re.match(r"(?:nhan|label|gan nhan) (.+)$", q)
+        if m:
+            lab = raw.strip().split(None, 1)[-1].replace('"', "")
+            parts.append(f'labels = "{lab}"')
+            labels.append(f"nhãn {lab}")
+            continue
+        m = re.match(r"(?:co chu|co tu|tu khoa|tieu de|chua tu|noi dung) (.+)$", q)
+        if m:
+            kw = raw.strip().split(None, 2)[-1].strip(' "\'')
+            parts.append(f'text ~ "{kw}"')
+            labels.append(f'có chữ "{kw}"')
+            continue
+        m = re.match(r"(?:cua|nguoi lam|giao cho|assignee|do) (.+)$", q)
+        if m and not re.fullmatch(r"(toi|minh|em)", m.group(1)):
+            who = raw.strip().split(None, 2 if q.startswith(("nguoi lam", "giao cho")) else 1)[-1]
+            try:
+                u = resolve_user(who)      # tên gần đúng / biệt danh
+            except ResolveError as e:
+                names = [f"{c.get('display_name') or c['username']} ({c['username']})" for c in (e.payload.get("candidates") or [])
+                         if isinstance(c, dict) and c.get("username")][:5]
+                raise ResolveError({"error": f"Không chắc '{who}' là ai trong danh bạ" + (": có phải " + ", ".join(names) + "?" if names else
+                                                 " (không có ai gần giống). Ghi username Jira, vd: của lanbt"),
+                                    "understood": labels, "people": names}) from None
+            parts.append(f'assignee = "{u}"')
+            labels.append(f"người làm {_display(u)}")
+            continue
+        hit = next(((j, lb) for pat, j, lb in _COND_RULES if re.fullmatch(pat, q)), None)
+        if hit:
+            parts.append(hit[0] if " AND " not in hit[0] else f"({hit[0]})")
+            labels.append(hit[1])
+        else:
+            unknown.append(raw.strip())
+    if unknown:
+        raise ResolveError({"error": "Chưa hiểu điều kiện: " + ", ".join(f'"{u}"' for u in unknown) + ". Viết ngắn, cách nhau bằng dấu phẩy, vd: "
+                                     "ưu tiên cao, quá hạn, sắp đến hạn, trong 3 ngày, chưa giao, của Lan, đang làm, bug, sprint hiện tại, "
+                                     "nhãn thanh-toan, có chữ VNPay — hoặc viết JQL.",
+                            "understood": labels})
+    return (" AND ".join(parts) or None), labels
+
+
+def _watch_detail(project=None, product=None, jql=None, only_open=True) -> dict:
+    """Ghép JQL của quy tắc: project / value stream / sản phẩm (gõ gần đúng) + điều kiện (tiếng Việt tự nhiên hoặc JQL).
+    Trả {jql, scope (mô tả phạm vi), cond (các điều kiện đã hiểu)}."""
+    parts, scope, order = [], [], ""
+    cond_jql, cond_labels = _condition_jql(jql)
+    if cond_jql:
+        m = re.search(r"\border\s+by\b", cond_jql, re.I)
+        if m:
+            cond_jql, order = cond_jql[:m.start()].strip(), cond_jql[m.start():].strip()
     if product:
         p = resolve_product(product, project)
         parts.append(f"({product_jql(p)})")
@@ -1643,13 +1744,31 @@ def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[st
         scope.append(label)
         parts.append(f'project = "{keys[0]}"' if len(keys) == 1 else
                      "project in (" + ", ".join(f'"{k}"' for k in keys) + ")")
-    if jql:
-        parts.append(f"({jql})")
+    if cond_jql:
+        parts.append(f"({cond_jql})")
     if not parts:
-        raise ResolveError({"error": "Cần project, sản phẩm hoặc câu JQL để biết lấy việc nào"})
-    if only_open and not re.search(r"status(category)?\s*(!=|=|not\s+in|in)", jql or "", re.I):
+        raise ResolveError({"error": "Cần project / value stream, sản phẩm hoặc điều kiện để biết lấy việc nào"})
+    if only_open and not re.search(r"status(category)?\s*(!=|=|not\s+in|in)", cond_jql or "", re.I):
         parts.append("statusCategory != Done")
-    return " AND ".join(parts) + " " + (order or "ORDER BY priority DESC, duedate ASC"), ", ".join(scope)
+        cond_labels = cond_labels + ["chưa xong"]
+    return {"jql": " AND ".join(parts) + " " + (order or "ORDER BY priority DESC, duedate ASC"),
+            "scope": ", ".join(scope), "cond": cond_labels}
+
+
+def _watch_jql(project=None, product=None, jql=None, only_open=True) -> tuple[str, str]:
+    d = _watch_detail(project, product, jql, only_open)
+    return d["jql"], " · ".join(x for x in [d["scope"]] + [c for c in d["cond"] if not c.startswith("JQL:")] if x)
+
+
+def important_watch_preview(project=None, jql=None, only_open: bool = True, product=None) -> dict:
+    """Xem trước quy tắc (không lưu): hiểu điều kiện thế nào, JQL, số việc khớp và vài mã issue."""
+    d = _watch_detail(project, product, jql, only_open)
+    try:
+        sample = jira.search(d["jql"], 8)
+    except Exception as e:
+        raise ResolveError({"error": f"Jira không chạy được JQL '{d['jql']}': {e}", "understood": d["cond"]}) from None
+    return {**d, "count": getattr(jira, "last_total", len(sample)),
+            "sample": [{"key": i["key"], "summary": i.get("summary"), "status": i.get("status")} for i in sample]}
 
 
 def important_watch(id: str | None = None, project: str | None = None, product: str | None = None,
@@ -2051,12 +2170,13 @@ TOOLS = {
         "desc": "QUY TẮC TỰ CẬP NHẬT nhiệm vụ quan trọng: cứ interval_minutes phút lấy việc theo project / value stream / "
                 "sản phẩm / JQL, thêm việc mới, cập nhật trạng thái, bỏ việc không còn khớp. Vd 'cập nhật các nhiệm vụ thuộc "
                 "project VS1 10 phút 1 lần' -> project=VS1, interval_minutes=10; 'việc ưu tiên cao của VS1 mỗi 30 phút' -> "
-                "project=VS1, jql='priority in (Highest, High)', interval_minutes=30. Có id (vd w1): sửa chu kỳ / phạm vi, "
+                "project=VS1, jql='ưu tiên cao', interval_minutes=30. jql nhận điều kiện tiếng Việt gần đúng (vd 'ưu tiên cao, quá hạn, "
+                "của Lan, sprint hiện tại') hoặc JQL thật. Có id (vd w1): sửa chu kỳ / phạm vi, "
                 "bật/tắt (enabled), hoặc xoá (delete=true). Chỉ đọc Jira.",
         "params": {"id": ("string", "Id quy tắc cần sửa / xoá (bỏ trống = tạo mới)", False),
                    "project": ("string", "Mã / tên project hoặc tên value stream", False),
                    "product": ("string", "Sản phẩm", False),
-                   "jql": ("string", "Điều kiện JQL thêm (ghép AND với project)", False),
+                   "jql": ("string", "Điều kiện thêm: tiếng Việt gần đúng ('ưu tiên cao, quá hạn, của Lan') hoặc JQL; ghép AND với project", False),
                    "interval_minutes": ("integer", "Chu kỳ, phút (mặc định 10; '1 giờ' = 60)", False),
                    "max_items": ("integer", "Số việc tối đa (mặc định 50)", False),
                    "only_open": ("boolean", "Chỉ việc chưa Done (mặc định true)", False),

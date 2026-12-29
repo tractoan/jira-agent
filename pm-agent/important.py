@@ -187,7 +187,7 @@ def apply_snapshots(found: list[dict], missing: list[str] | None = None):
                 it.pop("missing", None)
             elif k and missing and k in missing:
                 it["missing"] = True
-        d["refreshed_at"] = _now()
+        d["refreshed_at"] = d["manual_refreshed_at"] = _now()
         _save(d)
 
 
@@ -315,6 +315,7 @@ def apply_rule_result(rid: str, issues: list[dict] | None, error: str | None = N
                                "added": _now(), "snap": _snap(iss)})
             added.append(k)
         r["last_count"] = sum(1 for it in d["items"] if rid in it.get("sources", []))
+        d["refreshed_at"] = r["last_run"]          # mốc "Cập nhật lúc" trên tab Nhiệm vụ quan trọng
         if total is not None and total > r["max"]:
             r["last_note"] = f"JQL khớp {total} việc, chỉ lấy {r['max']}"
         else:
@@ -659,22 +660,56 @@ def refresh(jira) -> dict:
     return {"refreshed": len(found), **({"missing": missing} if missing else {})}
 
 
+# Trạng thái vòng chạy nền (hiện trên tab Tự động hoá để người dùng biết quy tắc CÓ đang chạy)
+LOOP = {"started": None, "last_tick": None, "ticks": 0, "errors": []}
+
+
+def _step(name: str, fn, out: list):
+    """Chạy một bước của vòng nền; lỗi bước này không chặn các bước khác (vd Mattermost lỗi vẫn chạy quy tắc)."""
+    try:
+        res = fn()
+        out += res if isinstance(res, list) else [res] if res else []
+    except Exception as e:
+        msg = f"{name}: {type(e).__name__}: {e}"
+        out.append({"rule": name, "error": msg})
+        LOOP["errors"] = ([{"at": _now(), "error": msg}] + LOOP["errors"])[:5]
+
+
 def tick(jira, now: datetime | None = None) -> list[dict]:
-    """Chạy các quy tắc tới hạn; định kỳ làm mới cả các việc thêm tay (IMPORTANT_REFRESH_MINUTES)."""
-    out = fire_reminders(now, _mm_send())
-    out += [run_rule(r, jira) for r in due_rules(now)]
-    import config
-    every = int(config._get("IMPORTANT_REFRESH_MINUTES", "15") or 0)
-    d = data()
-    manual = [it for it in d["items"] if it.get("key") and not it.get("sources")]
-    last = d.get("refreshed_at")
-    if every > 0 and manual and (not last or datetime.fromisoformat(last) + timedelta(minutes=every) <= (now or datetime.now())):
-        out.append({"rule": "refresh", **refresh(jira)})
+    """Chạy lịch nhắc tới giờ, các quy tắc tới hạn, và định kỳ làm mới việc thêm tay (IMPORTANT_REFRESH_MINUTES).
+    Mỗi bước, mỗi quy tắc chạy độc lập."""
+    out: list = []
+    _step("nhắc nhở", lambda: fire_reminders(now, _mm_send()), out)
+    rules_due: list = []
+    _step("đọc danh sách quy tắc", lambda: rules_due.extend(due_rules(now)), out)   # important.json lỗi cú pháp...
+    for r in rules_due:
+        _step(f"quy tắc {r['id']}", lambda r=r: run_rule(r, jira), out)
+
+    def manual_refresh():
+        import config
+        every = int(config._get("IMPORTANT_REFRESH_MINUTES", "15") or 0)
+        d = data()
+        manual = [it for it in d["items"] if it.get("key") and not it.get("sources")]
+        last = d.get("manual_refreshed_at") or d.get("refreshed_at")
+        if every > 0 and manual and (not last or datetime.fromisoformat(last) + timedelta(minutes=every) <= (now or datetime.now())):
+            return {"rule": "refresh", **refresh(jira)}
+    _step("làm mới việc thêm tay", manual_refresh, out)
+    LOOP["last_tick"], LOOP["ticks"] = _now(), LOOP["ticks"] + 1
     return out
+
+
+def loop_status(max_age: int = 120) -> dict:
+    """ok=True khi vòng nền (web.py) đã kiểm tra trong max_age giây gần đây."""
+    last = LOOP.get("last_tick")
+    age = (datetime.now() - datetime.fromisoformat(last)).total_seconds() if last else None
+    return {"running": bool(LOOP.get("started")), "ok": age is not None and age <= max_age, "last_tick": last,
+            "started": LOOP.get("started"), "ticks": LOOP.get("ticks"), "errors": LOOP.get("errors", [])}
 
 
 def start_loop():
     """web.py: mỗi 30 giây kiểm tra lịch nhắc và quy tắc nào tới hạn."""
+    LOOP["started"] = _now()
+
     def loop():
         import time as _t
         from tools import jira

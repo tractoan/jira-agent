@@ -225,7 +225,25 @@ Việc bạn đã bỏ sẽ không bị quy tắc thêm lại; muốn theo dõi 
 
 Trong chat cũng lọc / sắp xếp được: *"Nhiệm vụ quan trọng nào quá hạn?"*, *"Việc quan trọng sắp đến hạn trong tuần, xếp theo người làm"*, *"Xuất pdf nhiệm vụ quan trọng quá hạn và sắp đến hạn"*.
 
-Các quy tắc tự cập nhật nằm ở tab **Tự động hoá** (thêm bằng form hoặc chat; Chạy ngay / Tắt / Xoá). Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
+Các quy tắc tự cập nhật nằm ở tab **Tự động hoá** (thêm bằng form hoặc chat; Chạy ngay / Tắt / Xoá).
+
+**Form thêm quy tắc — nhập gần đúng là được:**
+- *Project hoặc value stream*: mã, tên có dấu / không dấu, hoặc tên value stream, vd `vs1`, `du an thanh toan`, `payment`, `vs core` (có gợi ý khi gõ). Không chắc là project nào thì trợ lý hiện các lựa chọn để bấm chọn.
+- *Điều kiện*: gõ tự nhiên, cách nhau bằng dấu phẩy, có dấu hay không đều được, hoặc viết JQL:
+
+  | Gõ | Hiểu là |
+  |---|---|
+  | `ưu tiên cao` / `cao nhất` / `thấp` | Highest + High / Highest / Low + Lowest |
+  | `quá hạn`, `sắp đến hạn` (7 ngày), `trong 3 ngày`, `hôm nay`, `không có hạn` | theo hạn (duedate) |
+  | `chưa giao`, `của Lan`, `giao cho chị Lan`, `của tôi` | người làm (tên gần đúng / biệt danh theo danh bạ) |
+  | `đang làm`, `chưa làm` | nhóm trạng thái |
+  | `bug`, `story`, `task`, `việc con` | loại issue |
+  | `sprint hiện tại`, `backlog` | sprint |
+  | `nhãn thanh-toan`, `có chữ VNPay`, `cập nhật trong 2 ngày` | nhãn / từ khoá / ngày cập nhật |
+
+- Bấm **Kiểm tra** để xem trợ lý hiểu thế nào, câu JQL, số việc khớp và vài mã issue trước khi **Thêm**. Cụm không hiểu được báo rõ, không lưu quy tắc sai.
+- Đầu tab có dòng **trạng thái vòng chạy nền** ("● Đang chạy nền · kiểm tra gần nhất lúc …", hoặc cảnh báo đỏ nếu không chạy / lỗi gần nhất); tab tự tải lại 30 giây một lần, cột "Gần nhất" ghi *OK* / *lỗi* / *chưa chạy*.
+ Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
 
 ## Phạm vi giám sát
 

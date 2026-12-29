@@ -299,7 +299,11 @@ class Handler(BaseHTTPRequestHandler):
                       "interval": r["interval"], "last_run": r.get("last_run"), "next": important.next_run(r),
                       "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note")}
                      for r in d["rules"]]
+            vsl = __import__("value_streams").all_vs()
+            choices = [{"value": p["key"], "label": p.get("name") or ""} for p in directory.data.get("projects", [])] + \
+                      [{"value": "VS " + v["name"], "label": "value stream · " + ", ".join(v.get("projects", []))} for v in vsl]
             return self._json({"items": items, "rules": rules, "refreshed_at": d.get("refreshed_at"),
+                               "loop": important.loop_status(), "choices": choices,
                                "repeats": important.REPEATS, "mattermost": __import__("notify").enabled(),
                                "soon_days": important.soon_days(), "due_states": important.DUE_STATES, "sorts": important.SORTS})
         if self.path.startswith("/api/report"):
@@ -429,6 +433,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"item": important.fmt(important.update_remind(int(iid), enabled=bool(data.get("enabled"))))})
                 if op == "ack":            # "Để sau": tắt cảnh báo lần này, vẫn nhắc ở lần tới
                     return self._json({"item": important.fmt(important.update_remind(int(iid), ack=True))})
+                if op == "rule_preview":     # xem trước: hiểu điều kiện thế nào, JQL, số việc khớp (không lưu)
+                    r = data.get("rule") or {}
+                    return self._json(tools.important_watch_preview(
+                        project=(r.get("project") or "").strip() or None, jql=(r.get("jql") or "").strip() or None,
+                        only_open=r.get("only_open", True) is not False))
                 if op == "rule_add":
                     r = data.get("rule") or {}
                     return self._json(tools.important_watch(
@@ -437,8 +446,9 @@ class Handler(BaseHTTPRequestHandler):
                         only_open=r.get("only_open", True) is not False))
             except (ValueError, TypeError) as e:
                 return self._json({"error": str(e)}, 400)
-            except tools.ResolveError as e:
-                return self._json({"error": e.payload.get("error") or str(e.payload)}, 400)
+            except tools.ResolveError as e:      # kèm ứng viên (project / VS gần giống) và phần điều kiện đã hiểu
+                return self._json({"error": e.payload.get("error") or str(e.payload),
+                                   **{k: e.payload[k] for k in ("candidates", "understood") if e.payload.get(k)}}, 400)
             except Exception as e:
                 return self._json({"error": str(e)}, 502)
             return self._json({"error": "op không hợp lệ"}, 400)

@@ -150,6 +150,10 @@
   .cmt { font-size: 13px; max-width: 340px; } .cmt .who { font-weight: 600; } .cmt .body { color: var(--ink); margin-top: 2px; word-break: break-word; }
   tr.grp td { background: var(--bg); font-weight: 650; color: var(--accent); padding-top: 12px !important; }
   .stat.click { cursor: pointer; } .stat.click:hover { outline: 2px solid var(--accent); }
+  #loopInfo { font-size: 13px; } #loopInfo .ok { color: var(--ok); font-weight: 600; } #loopInfo .bad { color: var(--bad); font-weight: 600; }
+  .pvbox { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .pvbox code { white-space: pre-wrap; word-break: break-word; } .pvbox .chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 999px; background: var(--user); color: var(--accent); }
+  .pvbox button.cand { font-size: 12px; padding: 3px 9px; margin: 3px 4px 0 0; }
   .src { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; background: var(--bg); color: var(--muted); margin: 0 4px 2px 0; }
   #scrum, #important { overflow: auto; padding: 18px max(16px, calc((100% - 1200px) / 2)); display: grid; gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -285,6 +289,7 @@
     <section class="view hidden" id="view-auto">
       <div id="auto">
         <div class="imp-head"><h2>Tự động hoá</h2><span class="muted">Các nhiệm vụ trợ lý tự chạy khi web đang mở</span></div>
+        <div id="loopInfo" class="muted"></div>
         <div class="card"><h3>Lịch nhắc theo sprint <button class="primary" id="ruleNew">+ Thêm nhiệm vụ</button></h3>
           <div id="ruleForm" class="hidden"></div>
           <div id="ruleBody" class="muted">Đang tải…</div>
@@ -354,7 +359,7 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("401"); }
-  if (!r.ok) throw new Error(data.error || r.status);
+  if (!r.ok) { const e = new Error(data.error || r.status); e.data = data; throw e; }   // e.data: candidates, understood...
   return data;
 }
 
@@ -940,12 +945,24 @@ const showBox = (show, title) => `<div class="confirm" style="margin-top:0"><h4>
   const st = k.startsWith("⚠") ? ' style="color:var(--bad);font-weight:600"' : "";
   return `<dt${st}>${esc(k)}</dt><dd${st}>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`; }).join("") + "</dl>";
 
+let autoTimer = null;
 async function loadAuto() {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => { if (shown("auto")) loadAuto(); }, 30000);     // quy tắc chạy nền: tab tự tải lại
   const [sc, im] = await Promise.all([api("/api/scrum").catch(e => ({error: e.message})), api("/api/important").catch(e => ({error: e.message}))]);
   if (sc.error) $("#ruleBody").innerHTML = `<span class="err">${esc(sc.error)}</span>`;
   else { AUTO.rules = sc.rules; AUTO.vs = sc.vs; renderRules(); }
   if (im.error) $("#impRules").innerHTML = `<span class="err">${esc(im.error)}</span>`;
-  else { AUTO.watch = im.rules; AUTO.items = im.items; AUTO.repeats = im.repeats; AUTO.mm = im.mattermost; renderWatch(); renderRemind(); }
+  else { AUTO.watch = im.rules; AUTO.items = im.items; AUTO.repeats = im.repeats; AUTO.mm = im.mattermost; AUTO.choices = im.choices || [];
+         renderWatch(); renderRemind(); renderLoop(im.loop); }
+}
+function renderLoop(l) {
+  if (!l) { $("#loopInfo").innerHTML = ""; return; }
+  const t = l.last_tick ? l.last_tick.slice(11, 19) : "";
+  $("#loopInfo").innerHTML = (l.ok ? `<span class="ok">● Đang chạy nền</span> · kiểm tra gần nhất lúc ${esc(t)} (30 giây một lần)`
+      : l.running ? `<span class="bad">● Vòng chạy nền không phản hồi</span>${t ? " từ " + esc(t) : ""}: hãy khởi động lại trợ lý (start-web.bat)`
+      : `<span class="bad">● Vòng chạy nền chưa chạy</span>: quy tắc chỉ tự chạy khi mở trợ lý bằng start-web.bat`) +
+    (l.errors && l.errors.length ? `<div class="err">Lỗi gần nhất (${esc(l.errors[0].at.slice(11, 16))}): ${esc(l.errors[0].error)}</div>` : "");
 }
 const dm = t => t ? t.slice(8, 10) + "/" + t.slice(5, 7) + " " + t.slice(11, 16) : "—";
 function renderRemind() {
@@ -1118,7 +1135,7 @@ function renderWatch() {
   $("#impRules").innerHTML = AUTO.watch.length ? `<table><thead><tr><th>Id</th><th>Nhiệm vụ</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
     AUTO.watch.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
         ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}</td>
-      <td>${r.count ?? "—"}</td><td class="muted">${hhmm(r.last_run)}</td>
+      <td>${r.count ?? "—"}</td><td class="muted">${r.last_run ? hhmm(r.last_run) + (r.error ? ' <span class="err">· lỗi</span>' : ' · <span style="color:var(--ok)">OK</span>') : "chưa chạy"}</td>
       <td class="muted">${r.enabled ? hhmm(r.next) : "đang tắt"}</td>
       <td style="white-space:nowrap"><button class="ask-btn" data-rop="refresh" data-id="${esc(r.id)}">Chạy ngay</button>
         <button class="ask-btn" data-rop="rule_toggle" data-en="${r.enabled ? 0 : 1}" data-id="${esc(r.id)}">${r.enabled ? "Tắt" : "Bật"}</button>
@@ -1136,28 +1153,53 @@ $("#watchNew").onclick = () => {
   const f = $("#watchForm");
   if (!f.classList.contains("hidden")) { f.classList.add("hidden"); return; }
   f.innerHTML = `<div class="aform">
-    <label>Project hoặc value stream<input name="project" placeholder="vd VS1"></label>
+    <label>Project hoặc value stream<input name="project" list="projChoices" autocomplete="off" placeholder="gõ gần đúng: vs1, du an thanh toan, payment…">
+      <datalist id="projChoices">${(AUTO.choices || []).map(c => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</datalist></label>
     <label>Chu kỳ<span style="display:flex;gap:6px"><input name="every" type="number" min="1" value="10" style="width:80px">
       <select name="unit"><option value="1">phút</option><option value="60">giờ</option></select></span></label>
-    <label>Tên (tuỳ chọn)<input name="name" placeholder="vd Việc của VS1"></label>
-    <label class="wide">Điều kiện JQL thêm (tuỳ chọn)<input name="jql" placeholder="vd priority in (Highest, High) AND assignee = lanbt"></label>
+    <label>Tên (tuỳ chọn)<input name="name" placeholder="bỏ trống = tự đặt theo phạm vi"></label>
+    <label class="wide">Điều kiện (tuỳ chọn) — gõ tự nhiên, cách nhau bằng dấu phẩy, hoặc viết JQL
+      <input name="jql" placeholder="vd: ưu tiên cao, quá hạn · sắp đến hạn · trong 3 ngày · chưa giao · của Lan · đang làm · bug · sprint hiện tại · nhãn thanh-toan · có chữ VNPay"></label>
     <label class="wide" style="flex-direction:row;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" name="open" checked> Chỉ việc chưa xong (tự bỏ khỏi danh sách khi Done)</label>
-    <div class="actions"><button class="primary" data-f="add">Thêm</button><button data-f="close">Đóng</button><span class="fout"></span></div></div>`;
+    <div class="actions"><button data-f="check">Kiểm tra</button><button class="primary" data-f="add">Thêm</button><button data-f="close">Đóng</button></div>
+    <div class="pvbox fout hidden"></div></div>`;
   f.classList.remove("hidden");
-  const q = n => f.querySelector(`[name="${n}"]`);
+  const q = n => f.querySelector(`[name="${n}"]`), out = f.querySelector(".fout");
+  const rule = () => ({project: q("project").value, jql: q("jql").value, name: q("name").value,
+                       interval: (+q("every").value || 10) * (+q("unit").value), only_open: q("open").checked});
+  const showErr = x => {
+    const d = x.data || {}, cands = (d.candidates || []).filter(c => c && c.key);
+    out.classList.remove("hidden");
+    out.innerHTML = `<span class="err">${esc(x.message)}</span>` +
+      ((d.understood || []).length ? `<div>Đã hiểu: ${d.understood.map(u => `<span class="chip">${esc(u)}</span>`).join("")}</div>` : "") +
+      (cands.length ? `<div>Có phải: ${cands.map(c => `<button class="cand" data-cand="${esc(c.key)}">${esc(c.key)}${c.name ? " · " + esc(c.name) : ""}</button>`).join("")}</div>` : "");
+  };
+  const check = async () => {
+    if (!q("project").value.trim() && !q("jql").value.trim()) { out.classList.remove("hidden"); out.innerHTML = '<span class="err">Nhập project / value stream hoặc điều kiện</span>'; return null; }
+    out.classList.remove("hidden"); out.textContent = "Đang kiểm tra trên Jira…";
+    try {
+      const r = await api("/api/important", {op: "rule_preview", rule: rule()});
+      out.innerHTML = `<div>Hiểu là: ${[r.scope, ...r.cond].filter(Boolean).map(u => `<span class="chip">${esc(u)}</span>`).join("")}</div>` +
+        `<div style="margin-top:4px"><b>${r.count}</b> việc khớp${r.sample.length ? ": " + r.sample.map(i => `${esc(i.key)}`).join(", ") + (r.count > r.sample.length ? "…" : "") : ""}</div>` +
+        `<div class="muted" style="margin-top:4px">JQL: <code>${esc(r.jql)}</code></div>`;
+      return r;
+    } catch (x) { if (x.message !== "401") showErr(x); return null; }
+  };
   f.onclick = async e => {
+    const c = e.target.closest("[data-cand]");
+    if (c) { e.preventDefault(); q("project").value = c.dataset.cand; check(); return; }
     const b = e.target.closest("[data-f]"); if (!b) return;
     e.preventDefault();
     if (b.dataset.f === "close") { f.classList.add("hidden"); return; }
-    const out = f.querySelector(".fout");
-    if (!q("project").value.trim() && !q("jql").value.trim()) { out.innerHTML = '<span class="err">Nhập project / value stream hoặc điều kiện JQL</span>'; return; }
-    b.disabled = true; out.textContent = "Đang chạy thử trên Jira…";
-    try { const r = await api("/api/important", {op: "rule_add", rule: {project: q("project").value, jql: q("jql").value, name: q("name").value,
-                                                  interval: (+q("every").value || 10) * (+q("unit").value), only_open: q("open").checked}});
+    if (b.dataset.f === "check") { b.disabled = true; await check(); b.disabled = false; return; }
+    if (!q("project").value.trim() && !q("jql").value.trim()) { out.classList.remove("hidden"); out.innerHTML = '<span class="err">Nhập project / value stream hoặc điều kiện</span>'; return; }
+    b.disabled = true; out.classList.remove("hidden"); out.textContent = "Đang chạy thử trên Jira…";
+    try { const r = await api("/api/important", {op: "rule_add", rule: rule()});
           f.classList.add("hidden"); await loadAuto();
           if (r.added) alert(`Đã thêm ${r.id}: ${r.count} việc vào tab Nhiệm vụ quan trọng.`); }
-    catch (x) { out.innerHTML = `<span class="err">${esc(x.message)}</span>`; b.disabled = false; }
+    catch (x) { showErr(x); b.disabled = false; }
   };
+  q("project").addEventListener("change", () => { if (q("project").value.trim()) check(); });
 };
 
 /* ---------- Tab Scrum ---------- */
