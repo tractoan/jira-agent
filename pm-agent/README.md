@@ -241,7 +241,9 @@ Các quy tắc tự cập nhật nằm ở tab **Tự động hoá** (thêm bằ
   | `sprint hiện tại`, `backlog` | sprint |
   | `nhãn thanh-toan`, `có chữ VNPay`, `cập nhật trong 2 ngày` | nhãn / từ khoá / ngày cập nhật |
 
+- **Cụm khác được tự khớp với dữ liệu thật của project trên Jira**: loại issue, trạng thái, component, phiên bản, độ ưu tiên và giá trị của các trường tuỳ chỉnh dạng chọn. Ví dụ project `C3`, điều kiện `BGĐ Viện giao` (hoặc `các nhiệm vụ do BGĐ Viện giao`, `phieu giao viec tu bgd vien`) → `issuetype = "Phiếu giao việc từ BGĐ Viện"`; `chờ BGĐ duyệt` → trạng thái; `trung tâm CNTT` → trường *Đơn vị chủ trì*. Khớp nhiều giá trị ngang nhau (vd `phiếu giao việc` có cả "… từ BGĐ Viện" và "… từ Phòng KH") thì trợ lý hiện các lựa chọn để bấm; muốn chỉ định chính xác, ghi `loại: Phiếu giao việc từ BGĐ Viện`, `trạng thái: Chờ BGĐ duyệt`, `Đơn vị chủ trì: Trung tâm CNTT`.
 - Bấm **Kiểm tra** để xem trợ lý hiểu thế nào, câu JQL, số việc khớp và vài mã issue trước khi **Thêm**. Cụm không hiểu được báo rõ, không lưu quy tắc sai.
+- Trong chat cũng vậy: *"Tự động cập nhật các nhiệm vụ BGĐ Viện giao trong project C3 vào nhiệm vụ quan trọng, 30 phút 1 lần"*, *"Xuất pdf các nhiệm vụ BGĐ Viện giao của C3"*.
 - Đầu tab có dòng **trạng thái vòng chạy nền** ("● Đang chạy nền · kiểm tra gần nhất lúc …", hoặc cảnh báo đỏ nếu không chạy / lỗi gần nhất); tab tự tải lại 30 giây một lần, cột "Gần nhất" ghi *OK* / *lỗi* / *chưa chạy*.
  Quy tắc chạy khi web đang mở. Khi web tắt, `chay-lich.bat` (Task Scheduler) cũng chạy các quy tắc tới hạn, theo nhịp của Task Scheduler. Việc thêm tay được làm mới mỗi `IMPORTANT_REFRESH_MINUTES` phút (mặc định 15).
 

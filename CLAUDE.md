@@ -48,6 +48,8 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 - Biến môi trường không được kết thúc bằng `_PROXY` (requests hiểu nhầm là proxy) — dùng `PROXY_BYPASS`.
 - `PERFORMANCE_WARNINGS` **mặc định false** (`config.perf_warnings()`, chỉ bật khi `true`): khi tắt không đưa số liệu / xếp hạng hiệu suất theo từng người vào
   dữ liệu trả cho LLM hay giao diện; tính năng mới có tổng hợp theo người phải tôn trọng cờ này.
+- Điều kiện lọc việc gõ tự nhiên: `tools._condition_jql(text, projects)` (mẫu sẵn → giá trị thật của project qua
+  `JiraClient.jql_values` / `_match_jira_value`). Không để LLM tự đoán tên loại / trường; mơ hồ thì trả `options` để hỏi lại.
 - Vòng nền (`important.tick`, `scheduler.tick`): mỗi bước phải chạy độc lập, lỗi một bước (vd Mattermost) không được chặn
   các bước khác; ghi lỗi để hiện trên giao diện chứ không chỉ `print`.
 - Lịch nhắc: tính theo ngày làm việc, gửi bù trong `SCHEDULE_GRACE_HOURS`, chống gửi trùng bằng `schedule_state.json` + khoá.
@@ -55,4 +57,4 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
 cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên **mọi** phiên bản
-3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.25).
+3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.26).

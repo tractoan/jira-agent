@@ -72,6 +72,10 @@ DIRECTORY_GUIDE = """- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_upda
   Việc quan trọng NGOÀI JIRA cần nhắc lặp lại / đến khi xong ("việc quan trọng: gửi báo cáo cho sếp, nhắc 4h chiều mỗi thứ 6")
   -> important_add(text, remind_at, repeat); đặt / đổi / bỏ lịch nhắc cho việc đã có -> important_remind.
   Phân biệt với note_add (ghi chú / nhắc nhở theo giờ) và schedule_add (gửi tin theo mốc sprint).
+- Điều kiện lọc việc (important_watch, export_pdf, tham số jql): truyền NGUYÊN VĂN cụm người dùng nói, vd "các nhiệm vụ BGĐ Viện
+  giao trong project C3" -> project="C3", jql="BGĐ Viện giao"; hệ thống tự khớp với loại issue / trạng thái / component /
+  trường THẬT của project. KHÔNG tự bịa tên loại issue hay tên trường. Công cụ trả "options" thì liệt kê cho người dùng chọn,
+  rồi gọi lại với jql="loại: <tên đã chọn>".
 - IN / PDF ("in pdf", "xuất pdf", "cho file pdf", "in danh sách..."): export_pdf rồi đưa link [📄 Tải PDF](download_url)
   vào câu trả lời kèm một dòng tóm tắt (số việc, phạm vi). Chọn report đúng loại; "theo người / theo trạng thái" -> group_by.
   Chỉ dùng report=table cho dữ liệu đã lấy bằng công cụ, không tự bịa số liệu."""

@@ -223,6 +223,56 @@ class JiraClient:
     # ---------- trường ngày bắt đầu / kết thúc ----------
     _date_fields_cache = None
 
+    _values_cache: dict = {}
+
+    def jql_values(self, projects: list[str] | None = None) -> list[dict]:
+        """Danh mục giá trị THẬT dùng được trong JQL của project (cache 10 phút), để đổi điều kiện gõ tự nhiên
+        thành JQL: loại issue, trạng thái, component, phiên bản, độ ưu tiên, giá trị của trường tuỳ chỉnh dạng chọn.
+        Mỗi mục: {kind (nhãn loại), value, jql}. Bước nào lỗi (thiếu quyền...) thì bỏ qua bước đó."""
+        ck = tuple(sorted(projects or []))
+        hit = JiraClient._values_cache.get(ck)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        q = lambda v: '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        out, seen = [], set()
+
+        def add(kind, value, field):
+            value = str(value or "").strip()
+            k = (kind, value.lower())
+            if value and k not in seen:
+                seen.add(k)
+                out.append({"kind": kind, "value": value, "jql": f"{field} = {q(value)}"})
+
+        def safe(fn):
+            try:
+                fn()
+            except Exception:
+                pass
+        for pk in (projects or []):
+            safe(lambda: [add("loại", t.get("name"), "issuetype") for t in self._req("GET", f"/project/{pk}").get("issueTypes", [])])
+            safe(lambda: [add("trạng thái", st.get("name"), "status")
+                          for it in self._req("GET", f"/project/{pk}/statuses") for st in it.get("statuses", [])])
+            safe(lambda: [add("component", c.get("name"), "component") for c in self._req("GET", f"/project/{pk}/components")])
+            safe(lambda: [add("phiên bản", v.get("name"), "fixVersion") for v in self._req("GET", f"/project/{pk}/versions")
+                          if not v.get("archived")])
+
+            def custom():      # trường tuỳ chỉnh dạng chọn (select / multi-select / radio / checkbox) trên màn hình tạo
+                data = self._req("GET", "/issue/createmeta", params={"projectKeys": pk, "expand": "projects.issuetypes.fields"})
+                for it in (data.get("projects") or [{}])[0].get("issuetypes", []):
+                    for fid, f in (it.get("fields") or {}).items():
+                        if not fid.startswith("customfield_") or not f.get("allowedValues"):
+                            continue
+                        for v in f["allowedValues"]:
+                            if isinstance(v, dict) and not v.get("disabled") and (v.get("value") or v.get("name")):
+                                add(f.get("name") or fid, v.get("value") or v.get("name"), f"cf[{fid.split('_', 1)[1]}]")
+            safe(custom)
+        if not projects:
+            safe(lambda: [add("loại", t.get("name"), "issuetype") for t in self._req("GET", "/issuetype")])
+            safe(lambda: [add("trạng thái", t.get("name"), "status") for t in self._req("GET", "/status")])
+        safe(lambda: [add("ưu tiên", t.get("name"), "priority") for t in self._req("GET", "/priority")])
+        JiraClient._values_cache[ck] = (time.time(), out)
+        return out
+
     def fields(self) -> list[dict]:
         return [{"id": f["id"], "name": f["name"], "custom": f.get("custom", False),
                  "type": (f.get("schema") or {}).get("type"), "plugin": (f.get("schema") or {}).get("custom", "")}

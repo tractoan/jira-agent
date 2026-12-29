@@ -1159,7 +1159,8 @@ $("#watchNew").onclick = () => {
       <select name="unit"><option value="1">phút</option><option value="60">giờ</option></select></span></label>
     <label>Tên (tuỳ chọn)<input name="name" placeholder="bỏ trống = tự đặt theo phạm vi"></label>
     <label class="wide">Điều kiện (tuỳ chọn) — gõ tự nhiên, cách nhau bằng dấu phẩy, hoặc viết JQL
-      <input name="jql" placeholder="vd: ưu tiên cao, quá hạn · sắp đến hạn · trong 3 ngày · chưa giao · của Lan · đang làm · bug · sprint hiện tại · nhãn thanh-toan · có chữ VNPay"></label>
+      <input name="jql" placeholder="vd: BGĐ Viện giao · ưu tiên cao · quá hạn · trong 3 ngày · chưa giao · của Lan · đang làm · sprint hiện tại · có chữ VNPay"></label>
+    <div class="hint" style="grid-column:1/-1;margin-top:-4px">Cụm khác (vd <i>BGĐ Viện giao</i>) được tự khớp với loại issue, trạng thái, component, phiên bản, trường tuỳ chỉnh của project; muốn chính xác ghi <i>loại: Tên loại</i>.</div>
     <label class="wide" style="flex-direction:row;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" name="open" checked> Chỉ việc chưa xong (tự bỏ khỏi danh sách khi Done)</label>
     <div class="actions"><button data-f="check">Kiểm tra</button><button class="primary" data-f="add">Thêm</button><button data-f="close">Đóng</button></div>
     <div class="pvbox fout hidden"></div></div>`;
@@ -1172,7 +1173,8 @@ $("#watchNew").onclick = () => {
     out.classList.remove("hidden");
     out.innerHTML = `<span class="err">${esc(x.message)}</span>` +
       ((d.understood || []).length ? `<div>Đã hiểu: ${d.understood.map(u => `<span class="chip">${esc(u)}</span>`).join("")}</div>` : "") +
-      (cands.length ? `<div>Có phải: ${cands.map(c => `<button class="cand" data-cand="${esc(c.key)}">${esc(c.key)}${c.name ? " · " + esc(c.name) : ""}</button>`).join("")}</div>` : "");
+      (cands.length ? `<div>Có phải: ${cands.map(c => `<button class="cand" data-cand="${esc(c.key)}">${esc(c.key)}${c.name ? " · " + esc(c.name) : ""}</button>`).join("")}</div>` : "") +
+      ((d.options || []).length ? `<div>Chọn giá trị trên Jira: ${d.options.map(o => `<button class="cand" data-opt="${esc(o.pick)}" data-phrase="${esc(d.phrase || "")}">${esc(o.kind)}: ${esc(o.value)}</button>`).join("")}</div>` : "");
   };
   const check = async () => {
     if (!q("project").value.trim() && !q("jql").value.trim()) { out.classList.remove("hidden"); out.innerHTML = '<span class="err">Nhập project / value stream hoặc điều kiện</span>'; return null; }
@@ -1188,6 +1190,9 @@ $("#watchNew").onclick = () => {
   f.onclick = async e => {
     const c = e.target.closest("[data-cand]");
     if (c) { e.preventDefault(); q("project").value = c.dataset.cand; check(); return; }
+    const o = e.target.closest("[data-opt]");      // chọn một giá trị Jira: thay cụm mơ hồ bằng 'loại: <tên>'
+    if (o) { e.preventDefault(); const cur = q("jql").value, ph = o.dataset.phrase;
+             q("jql").value = ph && cur.includes(ph) ? cur.replace(ph, o.dataset.opt) : [cur, o.dataset.opt].filter(Boolean).join(", "); check(); return; }
     const b = e.target.closest("[data-f]"); if (!b) return;
     e.preventDefault();
     if (b.dataset.f === "close") { f.classList.add("hidden"); return; }

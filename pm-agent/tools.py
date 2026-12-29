@@ -1663,7 +1663,76 @@ _COND_RULES = [
 ]
 
 
-def _condition_jql(text: str | None) -> tuple[str | None, list[str]]:
+# ---------- khớp cụm điều kiện với giá trị THẬT trên Jira (loại issue, trạng thái, component, trường tuỳ chỉnh...) ----------
+_VAL_FILLER = {"nhiem", "vu", "cac", "nhung", "viec", "cong", "do", "duoc", "boi", "cua", "tu", "la", "co", "trong", "thuoc",
+               "du", "an", "project", "issue", "dang", "ve", "voi", "cho", "nao", "hang", "moi"}
+_KIND_WORDS = {"loai": "loại", "kieu": "loại", "issuetype": "loại", "type": "loại", "trang thai": "trạng thái", "status": "trạng thái",
+               "component": "component", "thanh phan": "component", "san pham": "component", "phien ban": "phiên bản",
+               "version": "phiên bản", "release": "phiên bản", "uu tien": "ưu tiên", "priority": "ưu tiên"}
+
+
+def _tok_hit(t: str, c: str) -> bool:
+    return t == c or (len(t) >= 3 and c.startswith(t)) or (len(c) >= 3 and t.startswith(c))
+
+
+def _match_jira_value(raw: str, projects: list[str] | None) -> tuple[str, str] | None:
+    """Cụm tự nhiên (vd 'nhiệm vụ BGĐ Viện giao') -> (JQL, nhãn) theo danh mục giá trị thật của project trên Jira.
+    Ghi rõ 'loại: X' / 'trạng thái: X' / '<tên trường>: X' thì khớp đúng loại đó. Nhiều giá trị khớp ngang nhau ->
+    ResolveError kèm options để người dùng chọn. Không khớp gì -> None."""
+    try:
+        cands = jira.jql_values(projects)
+    except Exception:
+        return None
+    if not cands:
+        return None
+    kind = None
+    text = raw.strip()
+    m = re.match(r"\s*([^:]{2,60}):\s*(.+)$", text)
+    if m:                                       # dạng 'loại: Phiếu giao việc từ BGĐ Viện'
+        kq = _norm(m.group(1))
+        kind = _KIND_WORDS.get(kq) or next((c["kind"] for c in cands if _norm(c["kind"]) == kq), None)
+        if kind:
+            text = m.group(2).strip()
+            exact = [c for c in cands if c["kind"] == kind and _norm(c["value"]) == _norm(text)]
+            if exact:
+                return exact[0]["jql"], f'{kind} "{exact[0]["value"]}"'
+    q = _norm(text)
+    if not kind:
+        for w, k in sorted(_KIND_WORDS.items(), key=lambda x: -len(x[0])):
+            if re.match(rf"{w}\b", q):
+                kind, q = k, q[len(w):].strip()
+                break
+    words = q.split()
+    qt = [w for w in words if w not in _VAL_FILLER] or words
+    if not qt:
+        return None
+    scored = []
+    for c in cands:
+        if kind and c["kind"] != kind:
+            continue
+        ct = _norm(c["value"]).split()
+        if not ct:
+            continue
+        hit_q = sum(1 for t in qt if any(_tok_hit(t, x) for x in ct))
+        hit_c = sum(1 for x in ct if any(_tok_hit(t, x) for t in qt))
+        cov = hit_q / len(qt)
+        if _norm(c["value"]) == q:
+            cov = 1.2                            # trùng tên hoàn toàn
+        scored.append((cov + 0.15 * hit_c / len(ct), cov, c))
+    scored.sort(key=lambda x: -x[0])
+    good = [s for s in scored if s[1] >= 0.75]
+    if not good:
+        return None
+    if len(good) > 1 and good[0][0] - good[1][0] < 0.05:
+        opts = [{"kind": c["kind"], "value": c["value"], "pick": f"{c['kind']}: {c['value']}"} for _, _, c in good[:6]]
+        raise ResolveError({"error": f'"{raw.strip()}" khớp nhiều giá trị trên Jira, hãy chọn một: '
+                                     + "; ".join(f'{o["kind"]} "{o["value"]}"' for o in opts),
+                            "options": opts, "phrase": raw.strip()})
+    c = good[0][2]
+    return c["jql"], f'{c["kind"]} "{c["value"]}"'
+
+
+def _condition_jql(text: str | None, projects: list[str] | None = None) -> tuple[str | None, list[str]]:
     """Đổi điều kiện gõ tự nhiên (vd 'ưu tiên cao, quá hạn, của Lan, sprint hiện tại') thành JQL.
     Câu đã là JQL thì giữ nguyên. Trả (jql | None, [nhãn đã hiểu]). Cụm không hiểu -> ResolveError kèm gợi ý."""
     text = (text or "").strip()
@@ -1704,6 +1773,11 @@ def _condition_jql(text: str | None) -> tuple[str | None, list[str]]:
             try:
                 u = resolve_user(who)      # tên gần đúng / biệt danh
             except ResolveError as e:
+                alt = _match_jira_value(raw, projects)    # 'do BGĐ Viện giao', 'của phòng KH' -> có thể là loại / trường Jira
+                if alt:
+                    parts.append(alt[0])
+                    labels.append(alt[1])
+                    continue
                 names = [f"{c.get('display_name') or c['username']} ({c['username']})" for c in (e.payload.get("candidates") or [])
                          if isinstance(c, dict) and c.get("username")][:5]
                 raise ResolveError({"error": f"Không chắc '{who}' là ai trong danh bạ" + (": có phải " + ", ".join(names) + "?" if names else
@@ -1712,14 +1786,22 @@ def _condition_jql(text: str | None) -> tuple[str | None, list[str]]:
             parts.append(f'assignee = "{u}"')
             labels.append(f"người làm {_display(u)}")
             continue
-        hit = next(((j, lb) for pat, j, lb in _COND_RULES if re.fullmatch(pat, q)), None)
+        hit = None if ":" in raw else next(((j, lb) for pat, j, lb in _COND_RULES if re.fullmatch(pat, q)), None)
+        if not hit:                     # không có trong mẫu sẵn -> tra giá trị thật của project trên Jira
+            try:
+                hit = _match_jira_value(raw, projects)
+            except ResolveError as e:
+                e.payload["understood"] = labels
+                raise
         if hit:
             parts.append(hit[0] if " AND " not in hit[0] else f"({hit[0]})")
             labels.append(hit[1])
         else:
             unknown.append(raw.strip())
     if unknown:
-        raise ResolveError({"error": "Chưa hiểu điều kiện: " + ", ".join(f'"{u}"' for u in unknown) + ". Viết ngắn, cách nhau bằng dấu phẩy, vd: "
+        raise ResolveError({"error": "Chưa hiểu điều kiện: " + ", ".join(f'"{u}"' for u in unknown)
+                                     + (" (không khớp loại issue, trạng thái, component, phiên bản hay trường nào của project "
+                                        + ", ".join(projects) + ")" if projects else "") + ". Viết ngắn, cách nhau bằng dấu phẩy, vd: "
                                      "ưu tiên cao, quá hạn, sắp đến hạn, trong 3 ngày, chưa giao, của Lan, đang làm, bug, sprint hiện tại, "
                                      "nhãn thanh-toan, có chữ VNPay — hoặc viết JQL.",
                             "understood": labels})
@@ -1729,21 +1811,22 @@ def _condition_jql(text: str | None) -> tuple[str | None, list[str]]:
 def _watch_detail(project=None, product=None, jql=None, only_open=True) -> dict:
     """Ghép JQL của quy tắc: project / value stream / sản phẩm (gõ gần đúng) + điều kiện (tiếng Việt tự nhiên hoặc JQL).
     Trả {jql, scope (mô tả phạm vi), cond (các điều kiện đã hiểu)}."""
-    parts, scope, order = [], [], ""
-    cond_jql, cond_labels = _condition_jql(jql)
-    if cond_jql:
-        m = re.search(r"\border\s+by\b", cond_jql, re.I)
-        if m:
-            cond_jql, order = cond_jql[:m.start()].strip(), cond_jql[m.start():].strip()
+    parts, scope, order, keys = [], [], "", None
     if product:
         p = resolve_product(product, project)
         parts.append(f"({product_jql(p)})")
         scope.append(f"sản phẩm {p.get('name')}")
+        keys = [p["project"]] if p.get("project") else None
     elif project:
         keys, label = _projects_of(project)
         scope.append(label)
         parts.append(f'project = "{keys[0]}"' if len(keys) == 1 else
                      "project in (" + ", ".join(f'"{k}"' for k in keys) + ")")
+    cond_jql, cond_labels = _condition_jql(jql, keys)       # cụm lạ -> tra giá trị thật của các project này
+    if cond_jql:
+        m = re.search(r"\border\s+by\b", cond_jql, re.I)
+        if m:
+            cond_jql, order = cond_jql[:m.start()].strip(), cond_jql[m.start():].strip()
     if cond_jql:
         parts.append(f"({cond_jql})")
     if not parts:
@@ -1835,13 +1918,15 @@ def _report_jql(project=None, product=None, team=None, assignee=None, sprint=Non
             conds.append(sc)
             scope.append(f"sprint {sprint}")
     order = ""
-    if jql:
-        m = re.search(r"\border\s+by\b", jql, re.I)
+    if jql:      # điều kiện gõ tự nhiên / cụm khớp giá trị thật của project (vd 'BGĐ Viện giao') hoặc JQL
+        pk = keys if project and not product else None
+        jql, labels = _condition_jql(jql, pk)
+        m = re.search(r"\border\s+by\b", jql or "", re.I)
         if m:
             jql, order = jql[:m.start()].strip(), jql[m.start():].strip()
         if jql:
             conds.append(f"({jql})")
-            scope.append(f"điều kiện: {jql}")
+            scope += [x if not x.startswith("JQL:") else "điều kiện: " + x[4:].strip() for x in labels]
     st = (status or "open").lower()
     if st == "open" and not re.search(r"status(category)?\s*(!=|=|not\s+in|in)", jql or "", re.I):
         conds.append("statusCategory != Done")
@@ -2171,7 +2256,10 @@ TOOLS = {
                 "sản phẩm / JQL, thêm việc mới, cập nhật trạng thái, bỏ việc không còn khớp. Vd 'cập nhật các nhiệm vụ thuộc "
                 "project VS1 10 phút 1 lần' -> project=VS1, interval_minutes=10; 'việc ưu tiên cao của VS1 mỗi 30 phút' -> "
                 "project=VS1, jql='ưu tiên cao', interval_minutes=30. jql nhận điều kiện tiếng Việt gần đúng (vd 'ưu tiên cao, quá hạn, "
-                "của Lan, sprint hiện tại') hoặc JQL thật. Có id (vd w1): sửa chu kỳ / phạm vi, "
+                "của Lan, sprint hiện tại') hoặc JQL thật; cụm khác được tự khớp với loại issue / trạng thái / component / phiên bản / "
+                "trường tuỳ chỉnh THẬT của project, vd 'các nhiệm vụ BGĐ Viện giao trong project C3' -> project=C3, jql='BGĐ Viện giao' "
+                "(tự ra issuetype = \"Phiếu giao việc từ BGĐ Viện\"). Truyền nguyên văn cụm người dùng nói, không tự bịa tên loại. "
+                "Trả 'options' nghĩa là khớp nhiều giá trị: hỏi người dùng chọn rồi gọi lại với jql='loại: <tên>'. Có id (vd w1): sửa chu kỳ / phạm vi, "
                 "bật/tắt (enabled), hoặc xoá (delete=true). Chỉ đọc Jira.",
         "params": {"id": ("string", "Id quy tắc cần sửa / xoá (bỏ trống = tạo mới)", False),
                    "project": ("string", "Mã / tên project hoặc tên value stream", False),
@@ -2201,7 +2289,8 @@ TOOLS = {
                    "product": ("string", "Sản phẩm", False), "team": ("string", "Nhóm", False),
                    "assignee": ("array", "Người làm (tên / biệt danh)", False),
                    "sprint": ("string", "'hiện tại', 'tiếp theo', tên sprint, 'backlog'", False),
-                   "jql": ("string", "Điều kiện JQL thêm (ghép AND)", False),
+                   "jql": ("string", "Điều kiện thêm: tiếng Việt gần đúng ('ưu tiên cao, quá hạn', 'BGĐ Viện giao' -> tự khớp loại / trạng thái / "
+                                     "trường thật của project) hoặc JQL; ghép AND", False),
                    "status": ("string", "open (chưa xong, mặc định) / done / all", False),
                    "group_by": ("string", "none / assignee / status / priority / project / sprint / type", False),
                    "max_issues": ("integer", "Số việc tối đa (mặc định 300)", False),

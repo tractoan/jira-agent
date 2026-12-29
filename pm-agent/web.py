@@ -448,7 +448,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             except tools.ResolveError as e:      # kèm ứng viên (project / VS gần giống) và phần điều kiện đã hiểu
                 return self._json({"error": e.payload.get("error") or str(e.payload),
-                                   **{k: e.payload[k] for k in ("candidates", "understood") if e.payload.get(k)}}, 400)
+                                   **{k: e.payload[k] for k in ("candidates", "understood", "options", "phrase") if e.payload.get(k)}}, 400)
             except Exception as e:
                 return self._json({"error": str(e)}, 502)
             return self._json({"error": "op không hợp lệ"}, 400)
