@@ -1536,6 +1536,7 @@ def important_list(only_open: bool = False, due=None, sort: str | None = None) -
     return {"count": len(items), "items": [_imp_item(it) for it in items[:100]],
             "rules": [{"id": r["id"], "name": r.get("name"), "mô_tả": important.describe(r), "bật": r.get("enabled", True),
                        "lần_chạy_gần_nhất": r.get("last_run"), "số_việc": r.get("last_count"),
+                       **({"việc_đã_bỏ_không_tự_thêm": d["excluded"][r["id"]]} if d["excluded"].get(r["id"]) else {}),
                        **({"lỗi": r["last_error"]} if r.get("last_error") else {})} for r in d["rules"]],
             "refreshed_at": d.get("refreshed_at"), "tab": "Nhiệm vụ quan trọng (giao diện web)"}
 
@@ -1585,7 +1586,8 @@ def important_remove(ids=None, issues=None, done: bool = False) -> dict:
     if not gone:
         raise NoChange({"message": "Không có nhiệm vụ nào khớp để bỏ"})
     return {"saved": "important.json", "removed": gone,
-            "note": "Các quy tắc tự cập nhật sẽ không thêm lại những việc này (thêm tay thì bỏ chặn)"}
+            "note": "Các quy tắc tự cập nhật đang có sẽ không thêm lại những việc này (thêm lại: important_watch(id, restore_removed=true) "
+                    "hoặc thêm tay; xoá quy tắc thì hết chặn)"}
 
 
 def important_remind(id=None, issue: str | None = None, remind_at: str | None = None, repeat: str | None = None,
@@ -1856,9 +1858,13 @@ def important_watch_preview(project=None, jql=None, only_open: bool = True, prod
 
 def important_watch(id: str | None = None, project: str | None = None, product: str | None = None,
                     jql: str | None = None, interval_minutes=None, max_items=None, name: str | None = None,
-                    only_open: bool = True, enabled=None, delete: bool = False) -> dict:
+                    only_open: bool = True, enabled=None, delete: bool = False, restore_removed: bool = False) -> dict:
     if id and delete:
         return {"saved": "important.json", **important.delete_rule(id)}
+    if id and restore_removed:          # bỏ chặn các việc người dùng đã bỏ, chạy lại để thêm lại nếu còn khớp
+        back = important.restore_excluded(id)
+        res = important.run_rule(important.get_rule(id), jira)
+        return {"saved": "important.json", "restored": back, **res}
     if id:
         r = important.get_rule(id)
         new_jql, scope = (_watch_jql(project, product, jql, only_open) if (project or product or jql) else (None, None))
@@ -2245,8 +2251,8 @@ TOOLS = {
     },
     "important_remove": {
         "fn": important_remove, "write": False, "refresh_prompt": True,
-        "desc": "BỎ khỏi nhiệm vụ quan trọng theo số # hoặc mã issue; done=true bỏ mọi việc đã xong. Việc đã bỏ sẽ không "
-                "bị quy tắc tự cập nhật thêm lại.",
+        "desc": "BỎ khỏi nhiệm vụ quan trọng theo số # hoặc mã issue; done=true bỏ mọi việc đã xong. Các quy tắc tự cập nhật ĐANG CÓ "
+                "sẽ không thêm lại việc đã bỏ (thêm lại bằng important_watch(id, restore_removed=true); xoá quy tắc thì hết chặn).",
         "params": {"ids": ("array", "Số nhiệm vụ, vd [2, 5]", False), "issues": ("array", "Mã issue", False),
                    "done": ("boolean", "Bỏ mọi việc đã xong", False)},
     },
@@ -2269,7 +2275,8 @@ TOOLS = {
                    "max_items": ("integer", "Số việc tối đa (mặc định 50)", False),
                    "only_open": ("boolean", "Chỉ việc chưa Done (mặc định true)", False),
                    "name": ("string", "Tên quy tắc", False), "enabled": ("boolean", "Bật / tắt", False),
-                   "delete": ("boolean", "Xoá quy tắc", False)},
+                   "delete": ("boolean", "Xoá quy tắc", False),
+                   "restore_removed": ("boolean", "Có id: thêm lại các việc người dùng đã 'Bỏ' khỏi danh sách (quy tắc đang chặn)", False)},
     },
     "important_refresh": {
         "fn": important_refresh, "write": False,

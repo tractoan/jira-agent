@@ -8,7 +8,8 @@ Hai nguồn:
 important.json:
   {"items": [{"id", "key" | "text", "manual" (thêm tay), "sources" (id quy tắc), "note", "added", "snap", "done"}],
    "rules": [{"id": "w1", "name", "jql", "interval", "max", "enabled", "created", "last_run", "last_error", "last_count"}],
-   "excluded": ["ABC-3"],   # người dùng đã bỏ khỏi danh sách -> không quy tắc nào thêm lại (thêm tay thì bỏ chặn)
+   "excluded": {"w1": ["ABC-3"]},   # việc người dùng đã bỏ -> quy tắc w1 không thêm lại (xoá w1 thì hết chặn;
+                                    # thêm tay thì bỏ chặn); "next_rule": số cho mã quy tắc tiếp theo (không dùng lại mã đã xoá)
    "refreshed_at": "..."}
 Nhiệm vụ (nhất là việc ngoài Jira) có thể gắn lịch nhắc `remind` (một lần / hằng ngày / ngày làm việc / hằng tuần /
 mỗi N phút): tới giờ thì nhắn riêng Mattermost cho người dùng (nếu bật) và hiện ở thanh Nhắc nhở trên web, lặp lại tới khi Xong.
@@ -45,14 +46,18 @@ def _now() -> str:
 
 def _load() -> dict:
     if not PATH.exists():
-        return {"items": [], "rules": [], "excluded": []}
+        return {"items": [], "rules": [], "excluded": {}}
     try:
         d = json.loads(PATH.read_text("utf-8-sig"))
     except ValueError as e:
         raise ValueError(f"important.json đang lỗi cú pháp ({e}); sửa tay trước") from None
     d.setdefault("items", [])
     d.setdefault("rules", [])
-    d.setdefault("excluded", [])
+    ex = d.get("excluded")
+    if isinstance(ex, list):     # bản cũ: danh sách chặn chung -> chỉ áp cho các quy tắc đang có (không còn quy tắc thì bỏ)
+        d["excluded"] = {r["id"]: list(ex) for r in d["rules"]} if ex else {}
+    d.setdefault("excluded", {})
+    d["excluded"] = {k: v for k, v in d["excluded"].items() if v and any(r["id"] == k for r in d["rules"])}
     return d
 
 
@@ -90,8 +95,9 @@ def add_issues(issues: list[dict], note: str | None = None) -> tuple[list[str], 
         d = _load()
         for iss in issues:
             key = iss["key"].upper()
-            if key in d["excluded"]:
-                d["excluded"].remove(key)
+            for ex in d["excluded"].values():       # thêm tay -> bỏ chặn ở mọi quy tắc
+                if key in ex:
+                    ex.remove(key)
             it = next((x for x in d["items"] if x.get("key") == key), None)
             if it:
                 it["manual"] = True
@@ -120,7 +126,8 @@ def add_text(text: str, note: str | None = None) -> dict:
 
 
 def remove(ids=None, keys=None, done_only: bool = False) -> list[str]:
-    """Bỏ nhiệm vụ theo số # hoặc mã issue. Việc do quy tắc thêm sẽ không bị quy tắc thêm lại."""
+    """Bỏ nhiệm vụ theo số # hoặc mã issue. Các quy tắc ĐANG CÓ sẽ không thêm lại việc này (quy tắc tạo sau thì vẫn thêm;
+    xoá quy tắc thì hết chặn)."""
     ids = {int(i) for i in ids or []}
     keys = {k.upper() for k in keys or []}
     gone = []
@@ -135,8 +142,11 @@ def remove(ids=None, keys=None, done_only: bool = False) -> list[str]:
                 keep.append(it)
                 continue
             gone.append(it.get("key") or f"#{it['id']} {it.get('text', '')}")
-            if it.get("sources") and it.get("key") and it["key"] not in d["excluded"]:
-                d["excluded"].append(it["key"])
+            if it.get("key"):
+                for r in d["rules"]:
+                    ex = d["excluded"].setdefault(r["id"], [])
+                    if it["key"] not in ex:
+                        ex.append(it["key"])
         d["items"] = keep
         _save(d)
     return gone
@@ -216,7 +226,8 @@ def get_rule(rid: str) -> dict:
 def add_rule(jql: str, interval: int, max_items: int = 50, name: str | None = None, scope: str | None = None) -> dict:
     with _lock:
         d = _load()
-        n = max([int(re.sub(r"\D", "", x["id"]) or 0) for x in d["rules"]] or [0]) + 1
+        n = max([int(re.sub(r"\D", "", x["id"]) or 0) for x in d["rules"]] + [int(d.get("next_rule") or 1) - 1]) + 1
+        d["next_rule"] = n + 1                 # không dùng lại mã của quy tắc đã xoá
         r = {"id": f"w{n}", "name": name or scope or jql, "jql": jql, "interval": _check_interval(interval),
              "max": int(max_items or 50), "enabled": True, "created": _now(),
              **({"scope": scope} if scope else {})}
@@ -261,8 +272,25 @@ def delete_rule(rid: str) -> dict:
                     continue
             keep.append(it)
         d["items"] = keep
+        d["excluded"].pop(rid, None)           # xoá quy tắc -> hết chặn: tạo lại quy tắc giống hệt sẽ thêm lại đủ việc
         _save(d)
     return {"deleted": rid, "removed_items": dropped}
+
+
+def excluded_of(rid: str) -> list[str]:
+    return list(data()["excluded"].get(str(rid).strip().lower(), []))
+
+
+def restore_excluded(rid: str) -> list[str]:
+    """Bỏ chặn mọi việc đã bỏ của quy tắc rid (lần chạy tới sẽ thêm lại nếu còn khớp)."""
+    rid = str(rid).strip().lower()
+    with _lock:
+        d = _load()
+        if not any(r["id"] == rid for r in d["rules"]):
+            raise ValueError(f"Không có quy tắc '{rid}'")
+        back = d["excluded"].pop(rid, [])
+        _save(d)
+    return back
 
 
 def next_run(r: dict) -> str | None:
@@ -292,7 +320,7 @@ def apply_rule_result(rid: str, issues: list[dict] | None, error: str | None = N
             _save(d)
             return {"rule": rid, "error": error}
         r.pop("last_error", None)
-        ex = set(d["excluded"])
+        ex = set(d["excluded"].get(rid, []))
         found = {i["key"].upper(): i for i in issues or [] if i["key"].upper() not in ex}
         added, removed = [], []
         keep = []

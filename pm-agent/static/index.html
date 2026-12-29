@@ -909,7 +909,7 @@ function renderImportant() {
       <td data-l="Nguồn"><span class="org ${i.origin === "jira" ? "jira" : "manual"}">${i.origin === "jira" ? "Jira" : "Thêm thủ công"}</span>${detail ? `<div class="muted">${esc(detail)}</div>` : ""}</td>
       <td data-l="Comment mới nhất">${cmtCell(i)}</td>
       <td data-l="Cảnh báo">${i.flags.map(f => `<span class="flag ${/QUÁ HẠN|KHÔNG TÌM THẤY|CHƯA GIAO|ĐẾN GIỜ NHẮC/.test(f) ? "bad" : /Vừa đổi/.test(f) ? "good" : ""}">${esc(f)}</span>`).join("")}</td>
-      <td style="white-space:nowrap">${i.remind && i.remind.fired_at && !i.done ? `<button class="ask-btn" data-iop="ack" data-id="${i.id}">Để sau</button> ` : ""}${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}">Bỏ</button></td></tr>`;
+      <td style="white-space:nowrap">${i.remind && i.remind.fired_at && !i.done ? `<button class="ask-btn" data-iop="ack" data-id="${i.id}">Để sau</button> ` : ""}${i.key ? "" : `<button class="ask-btn" data-iop="done" data-done="${i.done ? 0 : 1}" data-id="${i.id}">${i.done ? "Mở lại" : "Xong"}</button> `}<button class="ask-btn" data-iop="remove" data-id="${i.id}" title="Bỏ khỏi danh sách. Các quy tắc tự cập nhật đang có sẽ không thêm lại việc này (thêm lại ở tab Tự động hoá; xoá quy tắc thì hết chặn)">Bỏ</button></td></tr>`;
   };
   $("#impBody").innerHTML = items.length ? `<table class="mon"><thead><tr><th>#</th><th>Nhiệm vụ</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Nguồn</th><th>Comment mới nhất</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
     items.map(row).join("") + "</tbody></table>"
@@ -1134,7 +1134,9 @@ $("#ruleNew").onclick = () => {
 function renderWatch() {
   $("#impRules").innerHTML = AUTO.watch.length ? `<table><thead><tr><th>Id</th><th>Nhiệm vụ</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
     AUTO.watch.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
-        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}</td>
+        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}
+        ${(r.excluded || []).length ? `<div class="muted" title="${esc(r.excluded.join(", "))}">⊘ ${r.excluded.length} việc bạn đã bỏ, không tự thêm lại: ${esc(r.excluded.slice(0, 5).join(", "))}${r.excluded.length > 5 ? "…" : ""}
+          <button class="ask-btn" data-rop="rule_restore" data-id="${esc(r.id)}">Thêm lại việc đã bỏ</button></div>` : ""}</td>
       <td>${r.count ?? "—"}</td><td class="muted">${r.last_run ? hhmm(r.last_run) + (r.error ? ' <span class="err">· lỗi</span>' : ' · <span style="color:var(--ok)">OK</span>') : "chưa chạy"}</td>
       <td class="muted">${r.enabled ? hhmm(r.next) : "đang tắt"}</td>
       <td style="white-space:nowrap"><button class="ask-btn" data-rop="refresh" data-id="${esc(r.id)}">Chạy ngay</button>
@@ -1144,7 +1146,7 @@ function renderWatch() {
 }
 $("#impRules").onclick = async e => {
   const b = e.target.closest("[data-rop]"); if (!b) return;
-  if (b.dataset.rop === "rule_delete" && !confirm(`Xoá nhiệm vụ ${b.dataset.id}? Các việc chỉ do nhiệm vụ này thêm vào danh sách quan trọng cũng bị bỏ.`)) return;
+  if (b.dataset.rop === "rule_delete" && !confirm(`Xoá nhiệm vụ ${b.dataset.id}? Các việc chỉ do nhiệm vụ này thêm vào danh sách quan trọng cũng bị bỏ (tạo lại nhiệm vụ giống hệt sẽ thêm lại đủ).`)) return;
   b.disabled = true;
   await api("/api/important", {op: b.dataset.rop, id: b.dataset.id, enabled: b.dataset.en === "1"}).catch(x => alert(x.message));
   loadAuto();

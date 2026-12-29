@@ -297,7 +297,8 @@ class Handler(BaseHTTPRequestHandler):
                      for it in d["items"]]
             rules = [{"id": r["id"], "name": r.get("name"), "desc": important.describe(r), "enabled": r.get("enabled", True),
                       "interval": r["interval"], "last_run": r.get("last_run"), "next": important.next_run(r),
-                      "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note")}
+                      "count": r.get("last_count"), "error": r.get("last_error"), "note": r.get("last_note"),
+                      "excluded": d["excluded"].get(r["id"], [])}
                      for r in d["rules"]]
             vsl = __import__("value_streams").all_vs()
             choices = [{"value": p["key"], "label": p.get("name") or ""} for p in directory.data.get("projects", [])] + \
@@ -413,6 +414,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(tools.important_watch(id=str(iid), enabled=bool(data.get("enabled"))))
                 if op == "rule_delete":
                     return self._json(important.delete_rule(str(iid)))
+                if op == "rule_restore":       # thêm lại các việc đã "Bỏ" mà quy tắc này đang chặn
+                    return self._json(tools.important_watch(id=str(iid), restore_removed=True))
                 if op == "remind_set":     # r: id (nhiệm vụ có sẵn) hoặc text (việc mới), date, time, repeat, every, note
                     r = data.get("rule") or {}
                     if r.get("id"):

@@ -212,7 +212,7 @@ Nhắc lặp lại cho tới khi bấm Xong. Máy tắt đúng giờ thì khi b�
 - việc đã có được cập nhật trạng thái, người làm, hạn;
 - việc không còn khớp (vd đã Done) được bỏ, trừ khi bạn đã thêm tay.
 
-Việc bạn đã bỏ sẽ không bị quy tắc thêm lại; muốn theo dõi lại thì thêm tay.
+Việc bạn bấm **Bỏ** sẽ không bị các quy tắc **đang có** thêm lại. Muốn đưa về: bấm **Thêm lại việc đã bỏ** ở dòng quy tắc trên tab Tự động hoá (hoặc chat *"thêm lại các việc đã bỏ của w1"*), hoặc thêm tay. **Xoá quy tắc thì hết chặn**: tạo lại quy tắc giống hệt sẽ thêm lại đủ các việc. Quy tắc mới luôn có mã mới (w2, w3…), không dùng lại mã đã xoá.
 
 **Trên tab:**
 - **Sắp xếp**: theo thứ tự thêm, theo **thời hạn** (gần nhất trước, việc không có hạn xuống cuối), hoặc theo **người làm** (A → Z, có dòng tiêu đề cho từng người; việc chưa giao và việc ngoài Jira ở cuối).
