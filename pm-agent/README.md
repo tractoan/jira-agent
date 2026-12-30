@@ -506,7 +506,7 @@ Jira báo không có project mã `XYZ`, **hoặc** tài khoản Jira của trợ
 - Chạy `py check_connections.py`: mục **Mã project trong danh bạ** liệt kê mã sai và nơi khai báo (nhóm, value stream, danh sách project quản lý, sản phẩm, quy tắc tự cập nhật).
 - Sửa qua chat: *"bỏ project XYZ khỏi nhóm Payment"*, *"bỏ project XYZ khỏi VS An sinh"*, *"tôi không quản lý XYZ nữa"* (gỡ được cả mã không còn trên Jira), hoặc sửa `directory.json`.
 - Quy tắc tự cập nhật lưu JQL cũ có mã sai: dòng quy tắc trên tab Tự động hoá báo lỗi rõ; xoá quy tắc rồi tạo lại với project đúng (form có gợi ý).
-- Báo cáo giám sát / PDF theo phạm vi mặc định: mã sai được **bỏ qua** (kèm ghi chú), không làm hỏng cả báo cáo.
+- **Tab Giám sát** (và báo cáo / PDF theo phạm vi mặc định): project không xem được được **lọc ra trước khi hỏi Jira**, nên bảng vẫn hiện đủ việc của các project xem được. Thông báo chỉ là một dòng nhỏ *"⚠ Bỏ qua 1 project không xem được ▸"* cạnh phạm vi giám sát; bấm vào mới hiện mã project, nơi khai báo và cách sửa. Lỗi trên tab Tự động hoá cũng thu gọn như vậy.
 - Project đã **đổi mã** trên Jira: mã cũ được tự đổi sang mã mới.
 - Nếu mã đúng mà vẫn báo: nhờ quản trị Jira cấp quyền *Browse Projects* cho tài khoản `JIRA_USER` trên project đó.
 

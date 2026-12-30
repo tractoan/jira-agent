@@ -997,6 +997,27 @@ def _drop_projects(jql: str, keys: list[str]) -> str | None:
     return re.sub(r"\(\s*([^()]*?)\s*\)(?=\s+AND\b)", lambda m: m.group(0) if " OR " in m.group(1).upper() else m.group(1), out)
 
 
+def _split_visible(keys: list[str]) -> tuple[list[str], list[str]]:
+    """(mã xem được — đã đổi sang mã hiện tại nếu là mã cũ, mã không xem được). Không lấy được danh sách từ Jira
+    thì coi như xem được hết (để Jira tự báo)."""
+    try:
+        vis = {p["key"].upper(): p["key"] for p in jira.visible_projects()}
+    except Exception:
+        return list(keys), []
+    if not vis:
+        return list(keys), []
+    ok, bad = [], []
+    for k in keys:
+        cur = vis.get(k.upper()) or vis.get(((jira.project_by_key(k) or {}).get("key") or "").upper())
+        (ok if cur else bad).append(cur or k)
+    return list(dict.fromkeys(ok)), bad
+
+
+def skipped_info(keys: list[str]) -> list[dict]:
+    """Chi tiết các project bị bỏ qua (cho giao diện hiện gọn, bấm mới xem)."""
+    return [{"key": k, "declared_in": _where_declared(k)} for k in dict.fromkeys(keys)]
+
+
 def _search_tolerant(jql: str, n: int, **kw) -> tuple[list[dict], list[str], str]:
     """jira.search; nếu Jira báo project không tồn tại (mã sai trong danh bạ / phạm vi) thì bỏ mã đó và chạy lại.
     Trả (issues, mã đã bỏ, JQL đã chạy)."""
@@ -1015,12 +1036,9 @@ def _search_tolerant(jql: str, n: int, **kw) -> tuple[list[dict], list[str], str
 
 
 def _dropped_note(dropped: list[str]) -> str:
-    parts = []
-    for k in dropped:
-        w = _where_declared(k)
-        parts.append(k + (f" (khai báo trong {', '.join(w)})" if w else ""))
-    return ("Bỏ qua project không có trên Jira hoặc tài khoản không có quyền xem: " + "; ".join(parts)
-            + ". Hãy sửa lại mã project trong danh bạ / value stream.")
+    """Ghi chú NGẮN (chi tiết nơi khai báo nằm ở skipped_projects / check_connections.py)."""
+    ks = list(dict.fromkeys(dropped))
+    return f"Bỏ qua {len(ks)} project không xem được: {', '.join(ks)}."
 
 
 def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = None, project: str | None = None,
@@ -1044,16 +1062,23 @@ def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = Non
         jql = " AND ".join(conds) + " ORDER BY priority DESC, duedate ASC"
     default_scope = not jql
     prof = roles.profile()
+    pre_dropped: list[str] = []
     if default_scope:
+        # Lọc TRƯỚC: chỉ giữ project tài khoản xem được, để tab Giám sát luôn hiện việc của các project còn lại
+        ok, pre_dropped = _split_visible(prof.get("managed_projects") or [])
+        if pre_dropped:
+            prof = {**prof, "managed_projects": ok}
         jql = roles.scope_jql(prof)   # project mình quản lý (kể cả chưa giao) + mọi việc của thành viên nhóm mình
     if sprint_cond:
         head, _, order = jql.partition(" ORDER BY ")
         jql = f"{sprint_cond} AND {head}" + (f" ORDER BY {order}" if order else "")
-    issues, dropped, jql = _search_tolerant(jql, max_issues)   # mã project sai trong phạm vi -> bỏ mã đó, vẫn báo cáo
+    issues, dropped, jql = _search_tolerant(jql, max_issues)   # còn sót mã sai (vd danh sách project lỗi) -> bỏ, chạy lại
+    dropped = list(dict.fromkeys(pre_dropped + dropped))
+    skipped = {"skipped_projects": skipped_info(dropped)} if dropped else {}
     total = getattr(jira, "last_total", len(issues))
     if not issues:
         return {"jql": jql, "scope": roles.scope_text(prof) if default_scope else None, "issues": [],
-                "members": _member_summary([], prof) if default_scope else [],
+                "members": _member_summary([], prof) if default_scope else [], **skipped,
                 "note": "Không có issue nào khớp JQL." + (" " + _dropped_note(dropped) if dropped else "")}
 
     activity = activity_by_scope(issues)
@@ -1120,7 +1145,7 @@ def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = Non
             **({"note": " ".join(x for x in [f"Chỉ hiện {len(report)}/{total} issue; tăng max_issues hoặc thu hẹp phạm vi."
                                               if total > len(report) else "", _dropped_note(dropped) if dropped else ""] if x)}
                if total > len(report) or dropped else {}),
-            "members": _member_summary(report, prof) if default_scope else [],
+            "members": _member_summary(report, prof) if default_scope else [], **skipped,
             "issues": report}
 
 

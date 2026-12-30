@@ -150,6 +150,14 @@
   .cmt { font-size: 13px; max-width: 340px; } .cmt .who { font-weight: 600; } .cmt .body { color: var(--ink); margin-top: 2px; word-break: break-word; }
   tr.grp td { background: var(--bg); font-weight: 650; color: var(--accent); padding-top: 12px !important; }
   .stat.click { cursor: pointer; } .stat.click:hover { outline: 2px solid var(--accent); }
+  /* Thông báo lỗi / bỏ qua: gọn, màu nhạt; bấm mới xem chi tiết */
+  details.quiet { display: inline-block; font-size: 12px; color: var(--muted); vertical-align: baseline; max-width: 100%; }
+  details.quiet > summary { cursor: pointer; list-style: none; color: var(--warn); white-space: nowrap; }
+  details.quiet > summary::-webkit-details-marker { display: none; }
+  details.quiet > summary::after { content: " ▸"; color: var(--muted); } details.quiet[open] > summary::after { content: " ▾"; }
+  details.quiet > div { margin-top: 4px; padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    white-space: normal; word-break: break-word; color: var(--ink); }
+  details.quiet.block { display: block; margin-top: 3px; }
   #loopInfo { font-size: 13px; } #loopInfo .ok { color: var(--ok); font-weight: 600; } #loopInfo .bad { color: var(--bad); font-weight: 600; }
   .pvbox { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
   .pvbox code { white-space: pre-wrap; word-break: break-word; } .pvbox .chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 999px; background: var(--user); color: var(--accent); }
@@ -669,6 +677,18 @@ function setChatWidth(pct, save = true) {
   setChatWidth(parseFloat(localStorage.getItem("chatW") || "50"), false);
 })();
 
+/* Thông báo gọn: một dòng nhỏ, bấm mới mở chi tiết */
+const quiet = (summary, detailHtml, block) => `<details class="quiet${block ? " block" : ""}"><summary>⚠ ${esc(summary)}</summary><div>${detailHtml}</div></details>`;
+function skippedNote(r) {
+  const sk = (r && r.skipped_projects) || [];
+  if (!sk.length) return "";
+  return quiet(`Bỏ qua ${sk.length} project không xem được`,
+    sk.map(x => `<div><b>${esc(x.key)}</b>${x.declared_in && x.declared_in.length ? " — khai báo trong: " + esc(x.declared_in.join(", ")) : ""}</div>`).join("") +
+    `<div class="muted" style="margin-top:4px">Jira không có project này, hoặc tài khoản Jira của trợ lý không có quyền xem. Các project khác vẫn hiển thị bình thường.
+     Sửa: chat <i>"bỏ project ${esc(sk[0].key)} khỏi …"</i>, sửa <code>directory.json</code>, hoặc nhờ quản trị Jira cấp quyền. Chạy <code>py check_connections.py</code> để xem tất cả.</div>`);
+}
+const otherNote = r => r && r.note ? r.note.replace(/\s*Bỏ qua \d+ project không xem được:[^.]*\.?/, "").replace(/^Không có issue nào khớp JQL\.\s*$/, "").trim() : "";
+
 /* ---------- Giám sát ---------- */
 const flagClass = f => /QUÁ HẠN|chưa có commit|Không có commit|CHƯA GIAO|ĐÃ ĐÓNG/.test(f) ? "bad" : "";
 let REPORT = null, FILTER = {project: "", person: "", flag: false, sprint: ""};
@@ -678,7 +698,8 @@ async function loadReport() {
     REPORT = await api("/api/report");
     const items = REPORT.issues || [];
     const count = re => items.filter(i => i.flags.some(f => re.test(f))).length;
-    $("#scope").innerHTML = REPORT.scope ? `<b>Phạm vi giám sát:</b> ${esc(REPORT.scope)}` + (REPORT.note ? ` · <span class="err">${esc(REPORT.note)}</span>` : "") : "";
+    $("#scope").innerHTML = REPORT.scope ? `<b>Phạm vi giám sát:</b> ${esc(REPORT.scope)}` + (otherNote(REPORT) ? ` · <span class="muted">${esc(otherNote(REPORT))}</span>` : "")
+                                          + (REPORT.skipped_projects ? " · " + skippedNote(REPORT) : "") : "";
     $("#scope").classList.toggle("hidden", !REPORT.scope);
     $("#stats").innerHTML = [
       [items.length, "Việc đang mở"], [items.filter(i => i.flags.length).length, "Có cảnh báo"], [count(/QUÁ HẠN/), "Quá hạn"],
@@ -706,7 +727,8 @@ async function loadReport() {
     $("#monInfo").textContent = `Cập nhật ${new Date().toLocaleTimeString("vi-VN")}`;
     renderTable();
   } catch (e) {
-    if (e.message !== "401") { $("#monInfo").textContent = ""; $("#monBody").innerHTML = `<p class="err">Lỗi: ${esc(e.message)}</p>`; }
+    if (e.message !== "401") { $("#monInfo").textContent = "";
+      $("#monBody").innerHTML = `<p class="muted">Không tải được bảng giám sát. ${quiet("Chi tiết lỗi", esc(e.message))}</p>`; }
   } finally { $("#refreshBtn").disabled = false; }
 }
 function monFiltered() {
@@ -720,7 +742,7 @@ function renderTable() {
   document.querySelectorAll(".person").forEach(b => b.classList.toggle("on", b.dataset.user === FILTER.person));
   const items = monFiltered();
   $("#fCount").textContent = items.length === all.length ? "" : `${items.length}/${all.length} việc`;
-  if (!all.length) { $("#monBody").innerHTML = `<p class="muted">${esc((REPORT && REPORT.note) || "Không có việc nào đang mở trong phạm vi.")}</p>`; return; }
+  if (!all.length) { $("#monBody").innerHTML = `<p class="muted">${esc(otherNote(REPORT) || "Không có việc nào đang mở trong phạm vi.")}</p>`; return; }
   if (!items.length) { $("#monBody").innerHTML = `<p class="muted">Không có việc nào khớp bộ lọc.</p>`; return; }
   $("#monBody").innerHTML = `<table class="mon"><thead><tr><th>Issue</th><th>Người làm</th><th>Trạng thái</th><th>Hạn</th><th>Gitea</th><th>Cảnh báo</th><th></th></tr></thead><tbody>` +
     items.map(i => {
@@ -962,7 +984,7 @@ function renderLoop(l) {
   $("#loopInfo").innerHTML = (l.ok ? `<span class="ok">● Đang chạy nền</span> · kiểm tra gần nhất lúc ${esc(t)} (30 giây một lần)`
       : l.running ? `<span class="bad">● Vòng chạy nền không phản hồi</span>${t ? " từ " + esc(t) : ""}: hãy khởi động lại trợ lý (start-web.bat)`
       : `<span class="bad">● Vòng chạy nền chưa chạy</span>: quy tắc chỉ tự chạy khi mở trợ lý bằng start-web.bat`) +
-    (l.errors && l.errors.length ? `<div class="err">Lỗi gần nhất (${esc(l.errors[0].at.slice(11, 16))}): ${esc(l.errors[0].error)}</div>` : "");
+    (l.errors && l.errors.length ? " · " + quiet(`Có lỗi lúc ${l.errors[0].at.slice(11, 16)}`, l.errors.map(x => `<div>${esc(x.at.slice(11, 16))}: ${esc(x.error)}</div>`).join("")) : "");
 }
 const dm = t => t ? t.slice(8, 10) + "/" + t.slice(5, 7) + " " + t.slice(11, 16) : "—";
 function renderRemind() {
@@ -1031,7 +1053,7 @@ function renderRules() {
     AUTO.rules.map(r => { const l = (r.last || [])[0];
       return `<tr data-rule="${esc(r.id)}"><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span></td>
       <td>${r.enabled ? esc(r.next.join(", ") || "—") : '<span class="muted">đang tắt</span>'}</td>
-      <td class="muted">${l ? esc(l.at.replace("T", " ")) + (l.error ? ` <span class="err">${esc(l.error)}</span>` : l.sent ? " · gửi " + esc(l.sent.join(", ")) : l.fallback ? " · " + esc(l.fallback) : "") : "—"}</td>
+      <td class="muted">${l ? esc(l.at.replace("T", " ")) + (l.error ? " " + quiet("lỗi", esc(l.error)) : l.sent ? " · gửi " + esc(l.sent.join(", ")) : l.fallback ? " · " + esc(l.fallback) : "") : "—"}</td>
       <td style="white-space:nowrap"><button class="ask-btn" data-op="preview">Xem trước</button> <button class="ask-btn" data-op="send">Gửi ngay</button>
         <button class="ask-btn" data-op="toggle" data-en="${r.enabled ? 0 : 1}">${r.enabled ? "Tắt" : "Bật"}</button>
         <button class="ask-btn" data-op="delete">Xoá</button></td></tr>
@@ -1134,7 +1156,7 @@ $("#ruleNew").onclick = () => {
 function renderWatch() {
   $("#impRules").innerHTML = AUTO.watch.length ? `<table><thead><tr><th>Id</th><th>Nhiệm vụ</th><th>Số việc</th><th>Gần nhất</th><th>Lần tới</th><th></th></tr></thead><tbody>` +
     AUTO.watch.map(r => `<tr><td>${esc(r.id)}</td><td>${esc(r.name || "")}<br><span class="muted">${esc(r.desc)}</span>
-        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}
+        ${r.error ? quiet("Lần chạy gần nhất bị lỗi", esc(r.error), true) : ""}${r.note ? `<div class="muted">⚠ ${esc(r.note)}</div>` : ""}
         ${(r.excluded || []).length ? `<div class="muted" title="${esc(r.excluded.join(", "))}">⊘ ${r.excluded.length} việc bạn đã bỏ, không tự thêm lại: ${esc(r.excluded.slice(0, 5).join(", "))}${r.excluded.length > 5 ? "…" : ""}
           <button class="ask-btn" data-rop="rule_restore" data-id="${esc(r.id)}">Thêm lại việc đã bỏ</button></div>` : ""}</td>
       <td>${r.count ?? "—"}</td><td class="muted">${r.last_run ? hhmm(r.last_run) + (r.error ? ' <span class="err">· lỗi</span>' : ' · <span style="color:var(--ok)">OK</span>') : "chưa chạy"}</td>
