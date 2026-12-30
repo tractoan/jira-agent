@@ -14,13 +14,14 @@
 | 1.0 | Kiến trúc hai thành phần (pm-agent, ci-checker); giao việc, giám sát, web, báo cáo sáng, triển khai Windows; danh bạ tự đồng bộ; vai trò người dùng |
 | 1.1 | Tầng sản phẩm: Project → Sản phẩm (Component Jira) → Repo |
 | 1.2 | Mattermost: thông báo thay đổi task, nhắn tin, giục tiến độ |
+| 1.30 | Thuật ngữ công ty: vai trò quản lý dự án gọi là **Team Lead** (mã nội bộ vẫn `pm`), trưởng nhóm quản lý nhóm thành viên gọi là **Leader** (mã `lead`); đổi mọi chữ "PM" / "Project Manager" hiển thị (giao diện, tin nhắn, mô tả công cụ, system prompt, tài liệu, PDF); `roles.canon_role` nhận `teamlead` / `team lead` / `tl` → `pm`, `leader` / `trưởng nhóm` → `lead` (ME_ROLE, `role` trong danh bạ, `member_update`); system prompt dặn không nhầm "team lead" với trưởng nhóm |
 | 1.29 | Tab Giám sát **luôn hiện việc của các project xem được**: `monitor` lọc TRƯỚC các project quản lý không xem được (`_split_visible` theo `visible_projects`) rồi mới dựng JQL phạm vi; `_search_tolerant` còn làm lưới an toàn; kết quả có `skipped_projects` (mã + nơi khai báo) và ghi chú ngắn. Giao diện: thông báo lỗi / bỏ qua **thu gọn** (`details.quiet`: một dòng nhỏ, bấm mới xem chi tiết) ở dòng phạm vi giám sát, lỗi tải bảng, lỗi quy tắc tự cập nhật, lỗi vòng nền, lỗi lịch nhắc |
 | 1.28 | **Kiểm tra mã project với Jira** (lỗi "The value … does not exist for the field 'project'"): `JiraClient.visible_projects` (cache 10 phút), `project_by_key` (mã cũ sau khi đổi mã); `tools.check_project_key` gắn vào `resolve_project` (cả khi danh bạ chưa đồng bộ — chữ gõ tự do không còn đi thẳng vào JQL) và các project của value stream; mã sai → `ResolveError(missing_project)` kèm project gần giống và nơi khai báo (`_where_declared`). `JiraError.missing_projects` + lời giải thích tiếng Việt; phạm vi giám sát / PDF mặc định bỏ mã sai và ghi chú (`_search_tolerant`, `_drop_projects`); lỗi quy tắc tự cập nhật rõ ràng; gỡ được mã sai khỏi nhóm / VS / project quản lý (`_resolve_for_remove`, `vs_update.remove_projects`); `check_connections.py` có mục "Mã project trong danh bạ" |
 | 1.27 | Sửa: xoá quy tắc tự cập nhật rồi tạo lại quy tắc giống hệt mà các việc từng bấm "Bỏ" không quay lại (danh sách chặn chung, không mất khi xoá quy tắc). Nay danh sách chặn tính theo từng quy tắc (`excluded[id]`), xoá quy tắc thì hết chặn, có nút "Thêm lại việc đã bỏ" trên bảng quy tắc; mã quy tắc không dùng lại; tự chuyển đổi file cũ |
 | 1.26 | **Khớp điều kiện với dữ liệu thật của Jira**: cụm không có trong mẫu sẵn (vd "BGĐ Viện giao") được so với danh mục giá trị của project — loại issue, trạng thái, component, phiên bản, độ ưu tiên, giá trị trường tuỳ chỉnh dạng chọn (`JiraClient.jql_values`, cache 10 phút) — bằng độ phủ từ không dấu (`tools._match_jira_value`) → `issuetype = "Phiếu giao việc từ BGĐ Viện"`; khớp nhiều giá trị ngang nhau → `options` để chọn (form: nút chọn; chat: hỏi lại), cú pháp chính xác `loại: X`, `<tên trường>: X`; dùng cho quy tắc tự cập nhật và `export_pdf`; system prompt dặn truyền nguyên văn cụm, không bịa tên loại |
 | 1.25 | **Sửa lỗi quy tắc tự cập nhật không chạy**: trước đây vòng nền chạy nhắc nhở → quy tắc → làm mới trong một khối, nên một lỗi ở bước nhắc nhở (vd Mattermost lỗi) làm mọi quy tắc bị bỏ qua mãi; nay mỗi bước / mỗi quy tắc chạy độc lập (`important._step`), lỗi ghi vào `LOOP.errors`. Trạng thái vòng nền (`loop_status`: lần kiểm tra gần nhất, lỗi) hiện trên tab Tự động hoá; tab tự tải lại 30 giây; chạy quy tắc cập nhật mốc "Cập nhật lúc". **Nhập gần đúng** cho form quy tắc: project / value stream gõ gần đúng, không chắc thì trả ứng viên (cả VS) để bấm chọn, có gợi ý (datalist); điều kiện tiếng Việt tự nhiên → JQL (`tools._condition_jql`), JQL thật giữ nguyên; nút **Kiểm tra** (`op=rule_preview` → `important_watch_preview`: điều kiện đã hiểu, JQL, số việc khớp, mẫu) |
 | 1.24 | `PERFORMANCE_WARNINGS` **mặc định `false`** (tắt cảnh báo hiệu suất theo từng người); chỉ bật khi đặt `true` / `1` / `yes` / `on` |
-| 1.23 | `PERFORMANCE_WARNINGS=false` tắt cảnh báo / so sánh / xếp hạng hiệu suất theo từng người: `_member_summary` bỏ số cảnh báo, quá hạn, commit gần nhất và xếp theo tên; `ROLE_GUIDE_NO_PERF` (PM, trưởng nhóm) + luật `NO_PERF_RULE` trong system prompt (cả báo cáo sáng); thẻ thành viên và gợi ý nhanh trên web (`/api/me` → `ui.perf_warnings`). Cờ trên từng việc giữ nguyên |
+| 1.23 | `PERFORMANCE_WARNINGS=false` tắt cảnh báo / so sánh / xếp hạng hiệu suất theo từng người: `_member_summary` bỏ số cảnh báo, quá hạn, commit gần nhất và xếp theo tên; `ROLE_GUIDE_NO_PERF` (Team Lead, trưởng nhóm) + luật `NO_PERF_RULE` trong system prompt (cả báo cáo sáng); thẻ thành viên và gợi ý nhanh trên web (`/api/me` → `ui.perf_warnings`). Cờ trên từng việc giữ nguyên |
 | 1.22 | Tab Nhiệm vụ quan trọng: **sắp xếp** theo thời hạn / người làm (dòng tiêu đề từng người); **lọc theo hạn** nhiều lựa chọn (quá hạn / sắp đến hạn / chưa đến hạn / không có hạn), "sắp đến hạn" = trong `IMPORTANT_SOON_DAYS` ngày (mặc định 7), bấm ô số liệu để lọc nhanh, nhớ lựa chọn; cột **Nguồn** ghi rõ Jira (thêm thủ công / tự cập nhật wN) hay thêm thủ công ngoài Jira; cột **Comment mới nhất** lấy từ Jira (`JiraClient.search(..., with_comment=True)`, `last_comment`); `important.select()` dùng chung cho chat (`important_list(due, sort)`), PDF (`export_pdf(report=important, due, sort)`) và giao diện |
 | 1.21 | Hỗ trợ **Python 3.9 đến 3.13**: đã chạy thử đầy đủ trên 3.9.25, 3.10.20, 3.11.15, 3.12.13, 3.13.18 (cài `requirements.txt` vào môi trường trống, biên dịch, import mọi module của pm-agent và ci-checker, các bài kiểm thử nhiệm vụ quan trọng / nhắc nhở / xuất PDF, PDF nhiều trang, khởi động web); `config.PY_TESTED` + `python_warning()` cảnh báo (không chặn) khi chạy ngoài khoảng, in ở web, CLI và `check_connections.py`; `tai-thu-vien-py39.bat` chỉ nhận phiên bản 3.9–3.13 và đã tải thử được bản Windows 64-bit cho cả 5 phiên bản |
 | 1.20 | **File PDF tạo ở máy chủ** bằng thư viện **reportlab** (thay in qua trình duyệt): `exports.render_pdf` dựng A4 ngang (dải tiêu đề, ô số liệu tô màu theo mức độ, bảng lặp hàng tiêu đề, dòng xen màu, cờ đỏ / cam, trạng thái và hạn tô màu, đầu trang thu gọn từ trang 2, chân trang nguồn + "Trang x / y"); tải tại `/export/<id>.pdf` (tên file không dấu); nút **⬇ Tải PDF** trên tab Nhiệm vụ quan trọng / Giám sát / Scrum gửi đúng bảng đang hiển thị lên `POST /api/pdf`; `export_pdf` trả `download_url`; font TrueType tiếng Việt tự dò (Segoe UI / Arial / Tahoma / DejaVu…) hoặc `PDF_FONT`; `check_connections.py` và `cai-offline.bat` kiểm tra tạo PDF; `requirements.txt` thêm `reportlab>=4.1,<5`; `tai-thu-vien-py39.bat <phiên bản Python>` tải bản Windows 64-bit (pillow không có bản thuần Python) |
@@ -31,15 +32,15 @@
 | 1.15 | Tab **Nhiệm vụ quan trọng**: danh sách cá nhân (`important.json`), thêm / bỏ qua chat (`important_add`, `important_remove`, `important_list`); quy tắc tự cập nhật theo chu kỳ phút (`important_watch`: project / value stream / sản phẩm / JQL, vd "project VS1 10 phút 1 lần"), chạy nền trong `web.py` và `--run-schedules`; `important_refresh`; cờ quá hạn / sắp đến hạn / chưa giao / vừa đổi trạng thái; `IMPORTANT_REFRESH_MINUTES`; 54 công cụ |
 | 1.14 | Trường **Program Increment**: tự dò hoặc `JIRA_PI_FIELD`; tham số `program_increment` cho `jira_create_issue` / `jira_update`, nhập tương đối theo lịch sprint (PI hiện tại / tới / trước / sprint 2.3); project bắt buộc PI mà chưa nhập thì liệt kê lựa chọn trước khi xác nhận; Jira từ chối vì thiếu PI thì trả danh sách để chọn lại; `jira_program_increments`; PI và Sprint xử lý độc lập, project không dùng trường nào thì bỏ qua trường đó (ghi rõ trên khung xác nhận) chứ không chặn việc tạo issue; 49 công cụ |
 | 1.13 | Tab Giám sát ẩn mặc định với Scrum Master; `UI_SHOW_MONITOR` (trống = theo vai trò, true/false) và công cụ `ui_settings` để bật/tắt qua chat, áp dụng ngay không tải lại trang; 48 công cụ |
-| 1.12 | Vai trò **Scrum Master** (`sm`); lịch sprint PI/Iteration đọc từ Confluence hằng ngày (bảng HTML, hoặc ảnh qua LLM đọc ảnh), nhập tay qua chat; value stream và PM của VS qua chat; ghép sprint Jira theo VS + mã sprint; bộ lập lịch nhiệm vụ theo mốc sprint (ngày làm việc, gửi bù, chống gửi trùng); lệnh `/confluence` xử lý tại máy, mật khẩu không qua LLM; tab Scrum; `--run-schedules`, `--sync-calendar`; 47 công cụ |
+| 1.12 | Vai trò **Scrum Master** (`sm`); lịch sprint PI/Iteration đọc từ Confluence hằng ngày (bảng HTML, hoặc ảnh qua LLM đọc ảnh), nhập tay qua chat; value stream và Team Lead của VS qua chat; ghép sprint Jira theo VS + mã sprint; bộ lập lịch nhiệm vụ theo mốc sprint (ngày làm việc, gửi bù, chống gửi trùng); lệnh `/confluence` xử lý tại máy, mật khẩu không qua LLM; tab Scrum; `--run-schedules`, `--sync-calendar`; 47 công cụ |
 | 1.11 | Sprint (Jira Software): tự dò trường Sprint, đọc giá trị dạng chuỗi của Jira 7; API Agile (board, sprint, chuyển sprint / backlog); `sprint_report`, `jira_sprints`, `sprint_move`; tạo issue vào sprint; `monitor(sprint=…)`; cờ cảnh báo theo sprint; lọc và chuyển sprint trên tab Giám sát |
 | 1.10 | Tab Giám sát: thao tác trực tiếp trên từng issue (chuyển trạng thái theo workflow, sửa ngày, giao lại, bình luận, nhắn Mattermost), xem trước + xác nhận, dùng chung `prepare`/luật vai trò với chat |
 | 1.9 | Ghi ngày bắt đầu và ngày kết thúc vào custom field Start/End date (tự dò theo tên hoặc cấu hình `JIRA_START_DATE_FIELD`, `JIRA_END_DATE_FIELD`); mặc định ngày bắt đầu = hôm nay; trường chưa có trên Screen thì vẫn tạo issue và cảnh báo; `check_jira_fields.py` |
 | 1.8 | Hỗ trợ Python 3.9 (`from __future__ import annotations` ở mọi module; hàm đọc ngày giờ ISO chịu được `Z`, phần lẻ giây bất kỳ, `+0700`, thiếu múi giờ); đã chạy thử toàn bộ trên Python 3.9.25 và 3.13 |
 | 1.7 | Nhiều thao tác ghi trong một lượt → **một** khung xác nhận; thao tác không thay đổi gì (`NoChange`) trả kết quả ngay, không hỏi; hướng dẫn model chỉ dùng `team_update` khi thêm/bỏ người khỏi nhóm |
-| 1.6 | Phạm vi giám sát = hợp (project quản lý, kể cả việc chưa giao) ∪ (mọi việc của thành viên nhóm, mọi project); một người vừa PM vừa trưởng nhóm; tổng hợp theo thành viên (kể cả người trống việc), bộ lọc trên tab Giám sát; Jira search nhiều trang, `MONITOR_MAX_ISSUES` |
+| 1.6 | Phạm vi giám sát = hợp (project quản lý, kể cả việc chưa giao) ∪ (mọi việc của thành viên nhóm, mọi project); một người vừa Team Lead vừa trưởng nhóm; tổng hợp theo thành viên (kể cả người trống việc), bộ lọc trên tab Giám sát; Jira search nhiều trang, `MONITOR_MAX_ISSUES` |
 | 1.5 | Ghi chú / nhắc nhở cá nhân (`notes.json`, dải nhắc trên web, nhắn Mattermost đúng giờ); thêm sản phẩm local qua prompt, ký hiệu sản phẩm (khớp tên, gắn repo, nhãn `sp-<ký hiệu>` cố định); sửa lỗi ngày hôm nay chỉ tính lúc khởi động |
-| 1.4 | Mattermost là tuỳ chọn (`MM_ENABLED`); 4 công cụ cập nhật danh bạ local qua prompt (nhóm, project quản lý, thành viên, sản phẩm); PM khai báo local ghi đè Project Lead của Jira |
+| 1.4 | Mattermost là tuỳ chọn (`MM_ENABLED`); 4 công cụ cập nhật danh bạ local qua prompt (nhóm, project quản lý, thành viên, sản phẩm); Team Lead khai báo local ghi đè Project Lead của Jira |
 | 1.3 | Mattermost đăng nhập bằng tài khoản/mật khẩu (tự đăng nhập lại khi hết phiên); chẩn đoán kết nối, `PROXY_BYPASS`, `CONNECT_TIMEOUT`; mục Xử lý sự cố; xác định vai trò khi Jira không phân biệt role |
 
 ---
@@ -49,7 +50,7 @@
 1. **Giao việc bằng ngôn ngữ tự nhiên** trên Jira: tạo issue, giao người, đổi hạn và ưu tiên, chuyển trạng thái, bình luận.
 2. **Giám sát việc thực hiện** bằng cách đối chiếu issue trên Jira với commit, branch và PR trên Gitea, rồi tự phát hiện việc đứng yên, quá hạn hoặc quên cập nhật.
 3. **Kiểm tra tự động mỗi commit** trong pipeline Jenkins: quy ước mã issue, cập nhật Jira, gắn trạng thái lên Gitea, và AI review (tuỳ chọn).
-4. **Hiểu ngữ cảnh người dùng**: tên gọi, biệt danh, nhóm, sản phẩm, vai trò (PM, trưởng nhóm, dev).
+4. **Hiểu ngữ cảnh người dùng**: tên gọi, biệt danh, nhóm, sản phẩm, vai trò (Team Lead, trưởng nhóm, dev).
 5. **Liên lạc qua Mattermost**: tự thông báo khi task thay đổi; nhắn cho người, nhóm, sản phẩm hoặc kênh; giục tiến độ.
 
 **Nguyên tắc thiết kế**
@@ -456,7 +457,7 @@ Dùng khi Jira không có thông tin nhóm, người quản lý project hay bi�
 
 - Tên người, project, kênh, repo được quy đổi theo danh bạ; chưa rõ thì hỏi lại trước khi lưu.
 - `team_update` không ghi tên nhóm thì sửa nhóm người dùng đang làm trưởng nhóm; nếu chưa có thì tạo `Nhóm <họ tên>`. Ghi tên một nhóm chưa có mà chỉ để bỏ người, đổi tên hay đặt kênh thì báo lỗi kèm danh sách nhóm, không tạo nhóm rỗng.
-- Cảnh báo ⚠ khi sửa nhóm do người khác phụ trách, đặt người khác làm trưởng nhóm hay PM, hoặc đổi vai trò của người khác.
+- Cảnh báo ⚠ khi sửa nhóm do người khác phụ trách, đặt người khác làm trưởng nhóm hay Team Lead, hoặc đổi vai trò của người khác.
 - Ghi file kiểu nguyên tử (`.json.tmp` rồi đổi tên). Nếu `directory.json` lỗi cú pháp thì **từ chối ghi** để không mất dữ liệu sửa tay. Mục rỗng được dọn bớt.
 - Sau khi lưu: nạp lại danh bạ, **cập nhật system prompt** của cuộc trò chuyện (vai trò, phạm vi mới), header web tự làm mới.
 
@@ -618,7 +619,7 @@ Nên dùng một user riêng cho trợ lý, không bật MFA. Tài khoản bật
 - `--report` (chạy tự động) không gửi được tin, vì mọi thao tác ghi bị từ chối.
 - `MM_MAX_RECIPIENTS` (mặc định 30) giới hạn số người nhận nhắn riêng trong một lần gửi.
 - Mật khẩu Mattermost chỉ nằm trong `.env` (đã có trong `.gitignore`); token phiên chỉ giữ trong bộ nhớ, không ghi ra đĩa.
-- Luật vai trò: `nudge_others` (PM/trưởng nhóm: allow; dev: deny), `nudge_outside_scope` (warn).
+- Luật vai trò: `nudge_others` (Team Lead / leader: allow; dev: deny), `nudge_outside_scope` (warn).
 - Nội dung do người dùng nhập được chèn nguyên văn (không qua `str.format`), nên ký tự `{}` trong tiêu đề không làm hỏng tin.
 
 ## 8. Vai trò người dùng
@@ -629,17 +630,17 @@ Người dùng là `ME`, hoặc `JIRA_USER` nếu để trống. Vai trò đư�
 
 1. `ME_ROLE` trong `.env`
 2. Trường `role` của người dùng trong `directory.json` (khai báo được qua prompt bằng `member_update`)
-3. Là `manager` của project trong `directory.json` (qua prompt bằng `project_manage`), hoặc là Project Lead trên Jira nếu project chưa khai báo `manager` → **PM**
+3. Là `manager` của project trong `directory.json` (qua prompt bằng `project_manage`), hoặc là Project Lead trên Jira nếu project chưa khai báo `manager` → **Team Lead**
 4. Là `lead` của một nhóm trong `directory.json` (qua prompt bằng `team_update`) → **Trưởng nhóm**
 5. Còn lại → **Dev**
 
 `ME_ROLE=sm` (Scrum Master) chỉ đặt tường minh, không tự suy ra; xem mục 8A.
 
-**Khi Jira không phân biệt PM, trưởng nhóm, dev:** agent vẫn chạy bình thường, vì vai trò lấy từ danh bạ chứ không lấy từ quyền Jira. Cần khai báo đủ để tránh xác định sai:
+**Khi Jira không phân biệt Team Lead, trưởng nhóm, dev:** agent vẫn chạy bình thường, vì vai trò lấy từ danh bạ chứ không lấy từ quyền Jira. Cần khai báo đủ để tránh xác định sai:
 
 | Thiếu thông tin | Hậu quả | Khai báo trong `directory.json` |
 |---|---|---|
-| Project Lead trên Jira là admin, không phải PM | Admin bị coi là PM | `"projects": [{"key": "ABC", "manager": "<PM>"}]` |
+| Project Lead trên Jira là admin, không phải Team Lead | Admin bị coi là Team Lead | `"projects": [{"key": "ABC", "manager": "<Team Lead>"}]` |
 | Không có nhóm | Trưởng nhóm chỉ thấy việc của mình, giống dev | `"teams": [{"name": "...", "lead": "...", "members": [...]}]` |
 | Không có thông tin gì | Mọi người là dev, không giao việc hay giục người khác được | `"members": [{"username": "...", "role": "lead"}]` hoặc `ME_ROLE` trong `.env` |
 
@@ -647,7 +648,7 @@ Luật vai trò của agent là lớp bảo vệ, không phải kiểm soát quy
 
 ### 8.2 Phạm vi và trọng tâm
 
-**Phạm vi giám sát** là hợp của hai tập, và một người có thể vừa là PM vừa là trưởng nhóm (nhãn "Project Manager · Trưởng nhóm (Backend)"):
+**Phạm vi giám sát** là hợp của hai tập, và một người có thể vừa là Team Lead vừa là trưởng nhóm (nhãn "Team Lead · Leader (Backend)"):
 
 | Tập | Gồm |
 |---|---|
@@ -656,11 +657,11 @@ Luật vai trò của agent là lớp bảo vệ, không phải kiểm soát quy
 
 Dev (hoặc người chưa khai báo gì): chỉ việc của mình.
 
-| | PM | Trưởng nhóm | Dev |
+| | Team Lead | Trưởng nhóm | Dev |
 |---|---|---|---|
 | Project | Các project quản lý (không có thì lấy tất cả) | Project của nhóm | Project được giao việc |
 | Thành viên (dùng cho luật giao việc / giục) | Người trong project quản lý ∪ thành viên nhóm | Thành viên nhóm | Chính mình |
-| JQL mặc định | `(project in (quản lý) OR assignee in (nhóm))`: dùng chung cho PM và trưởng nhóm, lấy phần có khai báo | | `assignee = tôi` |
+| JQL mặc định | `(project in (quản lý) OR assignee in (nhóm))`: dùng chung cho Team Lead và trưởng nhóm, lấy phần có khai báo | | `assignee = tôi` |
 | Báo cáo tập trung vào | Tiến độ, trễ hạn, phân bổ nguồn lực | Ai kẹt, PR chờ review, ai ít việc | Việc hôm nay, hạn sắp tới, PR của mình |
 
 **Cảnh báo hiệu suất cá nhân** — **mặc định tắt** (`PERFORMANCE_WARNINGS` trống hoặc `false`); chỉ bật khi `true` / `1` / `yes` / `on`. Đọc qua `config.perf_warnings()`; cần khởi động lại. Khi tắt:
@@ -668,13 +669,13 @@ Dev (hoặc người chưa khai báo gì): chỉ việc của mình.
 | Chỗ | Khi tắt |
 |---|---|
 | `tools._member_summary` (thẻ thành viên tab Giám sát, kết quả `monitor` trả cho LLM) | Chỉ còn `user`, `name`, `in_team`, `open`; bỏ `flagged`, `overdue`, `last_commit`; xếp theo tên thay vì theo số cảnh báo |
-| `roles.prompt_block` | Trọng tâm PM / trưởng nhóm lấy `ROLE_GUIDE_NO_PERF` (theo việc, không "ai đang kẹt"); thêm `NO_PERF_RULE`: không xếp hạng / so sánh / đánh giá người kể cả khi tự đếm được, hỏi kiểu đó thì trả lời là đang tắt |
+| `roles.prompt_block` | Trọng tâm Team Lead / trưởng nhóm lấy `ROLE_GUIDE_NO_PERF` (theo việc, không "ai đang kẹt"); thêm `NO_PERF_RULE`: không xếp hạng / so sánh / đánh giá người kể cả khi tự đếm được, hỏi kiểu đó thì trả lời là đang tắt |
 | Giao diện | `/api/me` trả `ui.perf_warnings`; thẻ thành viên chỉ hiện số việc; gợi ý "có ai đang kẹt" đổi thành "việc nào đang đứng yên" |
 | Giữ nguyên | Cờ trên từng issue, `user_workload` (khi hỏi về một người), `team_overview` (gợi ý ai ít việc để giao), `mm_nudge` (người dùng chủ động) |
 
 ### 8.3 Luật thao tác (`POLICY` trong `roles.py`)
 
-| Hành động | PM | Trưởng nhóm | Dev |
+| Hành động | Team Lead | Trưởng nhóm | Dev |
 |---|---|---|---|
 | Giao việc cho người khác | allow | allow | **deny** |
 | Giao việc ngoài phạm vi | warn | warn | **deny** |
@@ -729,17 +730,17 @@ Khi dev tạo việc mà không ghi người nhận, việc tự giao cho chính
 | `event` | `sprint_end`, `sprint_start` (mốc lấy từ lịch sprint), `daily` |
 | `offset` | Số ngày so với mốc, âm = trước; tính theo **ngày làm việc** khi `SCHEDULE_WORKDAYS=true` |
 | `time` | HH:MM (giờ máy chạy) |
-| `action` | `vs_remaining`: việc chưa xong (`statusCategory != Done`) trong sprint Jira của từng VS, nhóm theo người làm, gửi PM của VS · `remind_close`: nhắc PM đóng sprint, kèm số việc còn lại · `message`: tin tự do, biến `{sprint}` `{start}` `{end}` |
-| `vs` | `all` hoặc danh sách VS; `via=channel` thì đăng kênh của VS và @PM |
+| `action` | `vs_remaining`: việc chưa xong (`statusCategory != Done`) trong sprint Jira của từng VS, nhóm theo người làm, gửi Team Lead của VS · `remind_close`: nhắc Team Lead đóng sprint, kèm số việc còn lại · `message`: tin tự do, biến `{sprint}` `{start}` `{end}` |
+| `vs` | `all` hoặc danh sách VS; `via=channel` thì đăng kênh của VS và @Team Lead |
 
-Ví dụ yêu cầu: "trước khi kết thúc sprint 2 ngày tổng hợp việc còn lại của VS gửi PM" → `sprint_end, offset -2, 09:00, vs_remaining`; "7h sáng ngày cuối sprint nhắc PM đóng sprint" → `sprint_end, offset 0, 07:00, remind_close`.
+Ví dụ yêu cầu: "trước khi kết thúc sprint 2 ngày tổng hợp việc còn lại của VS gửi Team Lead" → `sprint_end, offset -2, 09:00, vs_remaining`; "7h sáng ngày cuối sprint nhắc Team Lead đóng sprint" → `sprint_end, offset 0, 07:00, remind_close`.
 
 **Vòng chạy (`scheduler.tick`):**
 1. Đồng bộ lịch sprint nếu tới `CALENDAR_SYNC_TIME` và hôm nay chưa đồng bộ.
 2. Với mỗi quy tắc đang bật, tính các lần chạy rơi vào cửa sổ `[now − SCHEDULE_GRACE_HOURS, now]`.
 3. Bỏ qua lần đã có trong `schedule_state.json` (khoá `rule|sprint` hoặc `rule|ngày`). Máy tắt đúng giờ, bật lại trong cửa sổ thì gửi bù; quá cửa sổ thì bỏ.
 4. Soạn tin, gửi qua Mattermost; Mattermost tắt thì đưa vào ghi chú "Nhắc nhở hôm nay".
-5. Ghi kết quả (người nhận, lỗi, ghi chú như "VS chưa khai báo PM"). Dấu cũ hơn 120 ngày bị xoá.
+5. Ghi kết quả (người nhận, lỗi, ghi chú như "VS chưa khai báo Team Lead"). Dấu cũ hơn 120 ngày bị xoá.
 
 File khoá `schedule.lock` (kẹt quá 10 phút thì bỏ) để web và Task Scheduler trên cùng máy không chạy chồng.
 
@@ -756,14 +757,14 @@ Tạo / sửa quy tắc qua chat đều có khung xác nhận hiện mô tả v�
 | | Scrum Master |
 |---|---|
 | Phạm vi | Project của các VS (chưa khai báo thì mọi project); thành viên: mọi người |
-| Trọng tâm | Lịch sprint, mốc kết thúc, tiến độ sprint theo VS, nhắc PM |
+| Trọng tâm | Lịch sprint, mốc kết thúc, tiến độ sprint theo VS, nhắc Team Lead |
 | POLICY | Giao việc / sửa issue người khác: warn; bình luận: allow; `manage_schedule`, `manage_vs`: allow (pm allow, lead warn, dev deny) |
 
 ### 8A.5 Giao diện: tab Scrum
 
 Với vai trò `sm`, tab **Giám sát** ẩn mặc định (`roles.show_monitor_tab()`): `UI_SHOW_MONITOR=true/false` cố định, để trống thì theo vai trò; `/api/me` trả `ui.show_monitor`, giao diện đọc lại sau mỗi lượt chat nên đổi qua `ui_settings` có hiệu lực ngay. Chỉ ẩn giao diện; công cụ `monitor` và `/api/report` vẫn hoạt động.
 
-Tab Scrum: bảng lịch sprint (sprint đang chạy tô màu, số ngày còn lại, cảnh báo, nguồn và lần đồng bộ), bảng VS và PM, form Confluence. API: `GET /api/scrum`, `POST /api/scrum/sync`, `/api/scrum/confluence`.
+Tab Scrum: bảng lịch sprint (sprint đang chạy tô màu, số ngày còn lại, cảnh báo, nguồn và lần đồng bộ), bảng VS và Team Lead, form Confluence. API: `GET /api/scrum`, `POST /api/scrum/sync`, `/api/scrum/confluence`.
 
 ### 8A.6 Giao diện: tab Tự động hoá
 

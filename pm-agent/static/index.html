@@ -301,8 +301,8 @@
         <div class="card"><h3>Lịch nhắc theo sprint <button class="primary" id="ruleNew">+ Thêm nhiệm vụ</button></h3>
           <div id="ruleForm" class="hidden"></div>
           <div id="ruleBody" class="muted">Đang tải…</div>
-          <div class="hint">Mốc tính theo lịch sprint (tab Scrum). Cũng tạo được bằng chat, ví dụ: <i>"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi PM của VS"</i>,
-            <i>"7h sáng ngày cuối mỗi sprint nhắc PM đóng sprint"</i>.</div></div>
+          <div class="hint">Mốc tính theo lịch sprint (tab Scrum). Cũng tạo được bằng chat, ví dụ: <i>"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi Team Lead của VS"</i>,
+            <i>"7h sáng ngày cuối mỗi sprint nhắc Team Lead đóng sprint"</i>.</div></div>
         <div class="card"><h3>Nhắc nhở nhiệm vụ quan trọng <button class="primary" id="remNew">+ Thêm nhắc nhở</button><span class="muted" id="remInfo"></span></h3>
           <div id="remForm" class="hidden"></div>
           <div id="remBody" class="muted">Đang tải…</div>
@@ -321,8 +321,8 @@
         <div style="display:flex;justify-content:flex-end"><button data-pdf="scrum" title="Tải file PDF lịch sprint và value stream">⬇ Tải PDF</button></div>
         <div class="card"><h3>Lịch sprint <button class="primary" id="calSync">Đồng bộ từ Confluence</button><span class="muted" id="calInfo"></span></h3>
           <div id="calBody" class="muted">Đang tải…</div></div>
-        <div class="card"><h3>Value stream & PM</h3><div id="vsBody" class="muted"></div>
-          <div class="hint">Khai báo bằng chat, ví dụ: <i>"PM của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
+        <div class="card"><h3>Value stream & Team Lead</h3><div id="vsBody" class="muted"></div>
+          <div class="hint">Khai báo bằng chat, ví dụ: <i>"Team Lead của VS Payment là anh Hoà và chị Lan, sprint Jira có chữ 'VS Payment'"</i></div></div>
         <div class="hint">Lịch nhắc theo mốc sprint nằm ở tab <a href="#" data-goto="auto">Tự động hoá</a>.</div>
         <div class="card"><h3>Kết nối Confluence</h3>
           <div class="cfform"><input id="cfPage" placeholder="Link trang lịch sprint"><input id="cfUser" placeholder="Tài khoản">
@@ -468,7 +468,7 @@ function pdfReport(v) {
       note: (c.warnings || []).join(" · "), source: "Lịch sprint" + (c.synced_at ? " · đồng bộ " + isoDay(c.synced_at) : ""),
       sections: [{heading: "Lịch sprint", columns: ["PI", "Iteration", "Sprint", "Bắt đầu", "Kết thúc", "Trạng thái"],
                   rows: sp.map(x => ["PI" + x.pi, "Iteration " + x.iteration, x.name, x.start, x.end, x.status])},
-                 {heading: "Value stream và PM", columns: ["VS", "Mã", "PM", "Project", "Kênh"],
+                 {heading: "Value stream và Team Lead", columns: ["VS", "Mã", "Team Lead", "Project", "Kênh"],
                   rows: vs.map(x => [x.name, x.code || "", x.pms.join(", ") || "—", (x.projects || []).join(", "), x.channel || ""])}]};
   }
 }
@@ -961,7 +961,7 @@ $("#impRefresh").onclick = async () => {
 
 /* ---------- Tab Tự động hoá ---------- */
 let AUTO = {rules: [], vs: [], watch: []};
-const ACTIONS = {vs_remaining: "Tổng hợp việc còn lại của VS, gửi PM của VS", remind_close: "Nhắc PM của VS đóng sprint", message: "Gửi tin nhắn"};
+const ACTIONS = {vs_remaining: "Tổng hợp việc còn lại của VS, gửi Team Lead của VS", remind_close: "Nhắc Team Lead của VS đóng sprint", message: "Gửi tin nhắn"};
 const EVENTS = {sprint_end: "Kết thúc sprint", sprint_start: "Bắt đầu sprint", daily: "Hằng ngày (ngày làm việc)"};
 const showBox = (show, title) => `<div class="confirm" style="margin-top:0"><h4>${esc(title)}</h4><dl>` + Object.entries(show).map(([k, v]) => {
   const st = k.startsWith("⚠") ? ' style="color:var(--bad);font-weight:600"' : "";
@@ -1100,7 +1100,7 @@ $("#ruleNew").onclick = () => {
     <label>Tên (tuỳ chọn)<input name="name" placeholder="vd Nhắc đóng sprint"></label>
     <label class="wide vsl">Value stream<span class="vsbox"><label><input type="checkbox" name="vsall" checked> Mọi VS</label>
       ${AUTO.vs.map(v => `<label><input type="checkbox" name="vs" value="${esc(v.name)}"> ${esc(v.name)}</label>`).join("")}</span></label>
-    <label class="via">Gửi qua<select name="via"><option value="dm">Nhắn riêng từng PM</option><option value="channel">Đăng kênh của VS</option></select></label>
+    <label class="via">Gửi qua<select name="via"><option value="dm">Nhắn riêng từng Team Lead</option><option value="channel">Đăng kênh của VS</option></select></label>
     <label class="wide msgf">Nội dung (dùng được {sprint} {start} {end})<textarea name="message" placeholder="vd Bắt đầu {sprint}, kết thúc {end}"></textarea></label>
     <label class="msgf">Kênh Mattermost<input name="channel" placeholder="vd dev/general"></label>
     <label class="msgf">Người nhận thêm<input name="people" placeholder="Tên, cách nhau bởi dấu phẩy"></label>
@@ -1242,7 +1242,7 @@ async function loadScrum() {
     c.sprints.map(x => `<tr class="${x.status === "đang chạy" ? "cur" : x.status === "đã qua" ? "past" : ""}"><td>PI${x.pi}</td><td>Iteration ${x.iteration}</td>
       <td>${esc(x.name)}</td><td>${esc(x.start)}</td><td>${esc(x.end)}</td><td>${esc(x.status)}${x.status === "đang chạy" && c.current ? (c.current.days_left > 0 ? ` · còn ${c.current.days_left} ngày` : " · kết thúc hôm nay") : ""}</td></tr>`).join("") + "</tbody></table>"
     : `<span class="muted">Chưa có lịch. Cấu hình Confluence bên dưới rồi bấm "Đồng bộ", hoặc nhập qua chat: <i>"lịch sprint: 2.3 30/11 11/12, 2.4 14/12 25/12"</i>.</span>`);
-  $("#vsBody").innerHTML = d.vs.length ? `<table><thead><tr><th>VS</th><th>Mã</th><th>PM</th><th>Project</th><th>Kênh</th></tr></thead><tbody>` +
+  $("#vsBody").innerHTML = d.vs.length ? `<table><thead><tr><th>VS</th><th>Mã</th><th>Team Lead</th><th>Project</th><th>Kênh</th></tr></thead><tbody>` +
     d.vs.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.code || "")}</td><td>${esc(v.pms.join(", ") || "—")}</td><td>${esc((v.projects || []).join(", "))}</td><td>${esc(v.channel || "")}</td></tr>`).join("") + "</tbody></table>"
     : "Chưa khai báo VS nào.";
   $("#cfPage").value = d.confluence.page || ""; $("#cfUser").value = d.confluence.user || "";

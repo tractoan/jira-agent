@@ -147,7 +147,7 @@ SCHEDULE_GRACE_HOURS = float(_get("SCHEDULE_GRACE_HOURS", "12"))   # máy tắt 
 
 # --- Người dùng agent ---
 ME = _get("ME", "")            # username Jira của bạn; để trống = JIRA_USER (khuyên dùng tài khoản Jira của chính bạn)
-ME_ROLE = _get("ME_ROLE", "").strip().lower()   # pm / lead / dev; để trống = tự xác định theo danh bạ
+ME_ROLE = _get("ME_ROLE", "").strip().lower()   # teamlead (pm) / leader (lead) / sm / dev; trống = tự xác định theo danh bạ
 
 # --- Danh bạ tự đồng bộ từ Jira ---
 DIRECTORY_SYNC_HOURS = float(_get("DIRECTORY_SYNC_HOURS", "12"))   # 0 = tắt tự đồng bộ

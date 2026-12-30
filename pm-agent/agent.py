@@ -50,12 +50,17 @@ MM_GUIDE = """- Mattermost: thao tác giao/sửa/chuyển trạng thái/bình lu
 
 SCRUM_GUIDE = """- Lịch sprint (PI / Iteration; Sprint 2.3 = PI2 Iteration 3, tên sprint Jira có thêm tên VS): sprint_calendar,
   sprint_calendar_sync (đồng bộ từ Confluence), sprint_calendar_set (nhập qua chat). Value stream: vs_list, vs_update
-  ("PM của VS X là ..."). Lập lịch: schedule_add / schedule_list / schedule_update / schedule_preview / schedule_send_now.
+  ("Team Lead của VS X là ..."). Lập lịch: schedule_add / schedule_list / schedule_update / schedule_preview / schedule_send_now.
   Sau khi tạo quy tắc, đề nghị người dùng xem trước tin bằng schedule_preview.
 - Cấu hình Confluence: confluence_settings nhận link trang và tài khoản. KHÔNG BAO GIỜ hỏi hay nhận mật khẩu trong hội thoại;
   hướng dẫn người dùng gõ lệnh '/confluence password <mật khẩu>' (xử lý tại máy, không qua LLM)."""
 
-DIRECTORY_GUIDE = """- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_update MỘT lần, gộp tất cả tên vào add_members / remove_members.
+DIRECTORY_GUIDE = """- THUẬT NGỮ CỦA CÔNG TY: "TEAM LEAD" = người QUẢN LÝ DỰ ÁN / project (vai trò mã pm). "LEADER" / "trưởng nhóm" = người
+  quản lý NHÓM THÀNH VIÊN (vai trò mã lead). Hai vai trò khác nhau, đừng nhầm "team lead" là trưởng nhóm. Vd "tôi là team lead
+  dự án X" -> project_manage (người dùng quản lý project X); "tôi là team lead" -> member_update role=pm; "tôi là leader /
+  trưởng nhóm" -> member_update role=lead; "Team Lead của VS Payment là Nam" -> vs_update add_pms. Khi trả lời, gọi người quản
+  lý dự án là "Team Lead", không gọi là PM.
+- THÊM / BỎ NGƯỜI KHỎI NHÓM: chỉ gọi team_update MỘT lần, gộp tất cả tên vào add_members / remove_members.
   KHÔNG gọi member_update kèm theo (không cần đặt vai trò dev, không tự thêm biệt danh) trừ khi người dùng yêu cầu rõ.
   Nhiều thay đổi cùng lúc thì gọi các công cụ trong CÙNG một lượt để người dùng xác nhận một lần.
 - Danh bạ local (directory.json) bổ sung cho Jira. Khi người dùng khai báo nhóm mình quản lý, project mình quản lý,

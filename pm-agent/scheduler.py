@@ -30,8 +30,8 @@ LOCK = Path(__file__).with_name("schedule.lock")
 _lock = threading.Lock()
 
 EVENT_LABEL = {"sprint_end": "kết thúc sprint", "sprint_start": "bắt đầu sprint", "daily": "hằng ngày (ngày làm việc)"}
-ACTION_LABEL = {"vs_remaining": "Tổng hợp việc còn lại của VS gửi PM của VS",
-                "remind_close": "Nhắc PM của VS đóng sprint", "message": "Gửi tin nhắn"}
+ACTION_LABEL = {"vs_remaining": "Tổng hợp việc còn lại của VS gửi Team Lead của VS",
+                "remind_close": "Nhắc Team Lead của VS đóng sprint", "message": "Gửi tin nhắn"}
 
 
 # ---------------- lưu trữ ----------------
@@ -143,7 +143,7 @@ def build(r: dict, sprint: dict | None, today: date | None = None) -> dict:
             sps = idx.for_vs(v, sprint["code"])
             pms = v.get("pms", [])
             if not pms:
-                notes_.append(f"VS {v['name']}: chưa khai báo PM")
+                notes_.append(f"VS {v['name']}: chưa khai báo Team Lead")
                 continue
             if not sps:
                 notes_.append(f"VS {v['name']}: không thấy sprint Jira nào chứa '{sprint['code']}' và tên VS")

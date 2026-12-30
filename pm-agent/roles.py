@@ -16,7 +16,18 @@ from __future__ import annotations
 import config
 from directory import directory
 
-ROLE_LABEL = {"sm": "Scrum Master", "pm": "Project Manager", "lead": "Trưởng nhóm", "dev": "Developer"}
+# Thuật ngữ công ty: "Team Lead" = người QUẢN LÝ DỰ ÁN (mã nội bộ "pm"); "Leader" = trưởng nhóm, quản lý NHÓM THÀNH VIÊN
+# (mã "lead"). Mã nội bộ giữ nguyên để .env (ME_ROLE) và directory.json ("role") cũ vẫn chạy.
+ROLE_LABEL = {"sm": "Scrum Master", "pm": "Team Lead", "lead": "Leader", "dev": "Developer"}
+_ROLE_ALIASES = {"pm": "pm", "teamlead": "pm", "team lead": "pm", "team_lead": "pm", "team-lead": "pm", "tl": "pm",
+                 "project manager": "pm", "quan ly du an": "pm", "quản lý dự án": "pm",
+                 "lead": "lead", "leader": "lead", "truong nhom": "lead", "trưởng nhóm": "lead",
+                 "sm": "sm", "scrum master": "sm", "scrum": "sm", "dev": "dev", "developer": "dev"}
+
+
+def canon_role(v) -> str:
+    """'teamlead' / 'team lead' / 'TL' -> 'pm'; 'leader' / 'trưởng nhóm' -> 'lead'; không rõ -> ''."""
+    return _ROLE_ALIASES.get(str(v or "").strip().lower(), "")
 
 # Luật cho thao tác ghi: "allow" | "warn" (cho làm nhưng cảnh báo rõ trên khung xác nhận) | "deny"
 POLICY = {
@@ -32,11 +43,11 @@ POLICY = {
 
 ROLE_GUIDE = {
     "sm": ("Người dùng là SCRUM MASTER. Ưu tiên: lịch sprint (PI / Iteration) và mốc kết thúc, tiến độ sprint của từng "
-           "value stream (VS), việc còn lại trước khi hết sprint, nhắc PM của VS đóng sprint, lập lịch nhắc tự động. "
+           "value stream (VS), việc còn lại trước khi hết sprint, nhắc Team Lead của VS đóng sprint, lập lịch nhắc tự động. "
            "Báo cáo theo VS và theo sprint."),
-    "pm": ("Người dùng là PROJECT MANAGER. Ưu tiên: tiến độ tổng thể từng project, việc trễ hạn / có nguy cơ trễ, "
+    "pm": ("Người dùng là TEAM LEAD (người quản lý dự án; KHÁC leader / trưởng nhóm quản lý nhóm thành viên). Ưu tiên: tiến độ tổng thể từng project, việc trễ hạn / có nguy cơ trễ, "
            "phân bổ nguồn lực giữa các nhóm, rủi ro cần báo lên. Báo cáo theo project, có số liệu tổng hợp."),
-    "lead": ("Người dùng là TRƯỞNG NHÓM. Ưu tiên: ai trong nhóm đang kẹt (không có commit), PR chờ review, "
+    "lead": ("Người dùng là LEADER (trưởng nhóm, quản lý nhóm thành viên; KHÁC Team Lead quản lý dự án). Ưu tiên: ai trong nhóm đang kẹt (không có commit), PR chờ review, "
              "ai đang ít việc để giao thêm, việc sắp đến hạn. Báo cáo theo từng thành viên trong nhóm."),
     "dev": ("Người dùng là DEVELOPER. Ưu tiên: việc của chính họ hôm nay, hạn sắp tới, PR của họ đang chờ review, "
             "issue đã merge nhưng chưa chuyển Done. Xưng hô thân thiện, ngắn gọn. Không giao việc cho người khác."),
@@ -45,9 +56,9 @@ ROLE_GUIDE = {
 
 # PERFORMANCE_WARNINGS=false: trọng tâm theo VIỆC, không theo hiệu suất từng người
 ROLE_GUIDE_NO_PERF = {
-    "pm": ("Người dùng là PROJECT MANAGER. Ưu tiên: tiến độ tổng thể từng project, việc trễ hạn / có nguy cơ trễ, "
+    "pm": ("Người dùng là TEAM LEAD (người quản lý dự án; KHÁC leader / trưởng nhóm quản lý nhóm thành viên). Ưu tiên: tiến độ tổng thể từng project, việc trễ hạn / có nguy cơ trễ, "
            "khối lượng việc giữa các nhóm, rủi ro cần báo lên. Báo cáo theo project, có số liệu tổng hợp theo việc."),
-    "lead": ("Người dùng là TRƯỞNG NHÓM. Ưu tiên: việc đang đứng yên (chưa có commit), PR chờ review, việc sắp đến hạn, "
+    "lead": ("Người dùng là LEADER (trưởng nhóm, quản lý nhóm thành viên; KHÁC Team Lead quản lý dự án). Ưu tiên: việc đang đứng yên (chưa có commit), PR chờ review, việc sắp đến hạn, "
              "việc chưa giao. Báo cáo theo việc / theo project của nhóm."),
 }
 NO_PERF_RULE = (
@@ -68,7 +79,7 @@ def me() -> str:
 
 
 def managers_of(project: dict) -> set[str]:
-    """PM của project: "manager" khai báo local (chuỗi hoặc danh sách) được ưu tiên; không có thì dùng Project Lead của Jira."""
+    """Team Lead của project: "manager" khai báo local (chuỗi hoặc danh sách) được ưu tiên; không có thì dùng Project Lead của Jira."""
     m = project.get("manager")
     if m:
         return {x.lower() for x in ([m] if isinstance(m, str) else m)}
@@ -77,16 +88,16 @@ def managers_of(project: dict) -> set[str]:
 
 def profile(username: str | None = None) -> dict:
     """Hồ sơ + phạm vi phụ trách. Phạm vi = HỢP của:
-       - project người này quản lý (PM: "manager" local hoặc Project Lead Jira),
+       - project người này quản lý (Team Lead: "manager" local hoặc Project Lead Jira),
        - thành viên các nhóm người này làm trưởng nhóm (mọi project).
-    Một người có thể vừa là PM vừa là trưởng nhóm."""
+    Một người có thể vừa là Team Lead vừa là trưởng nhóm."""
     u = username or me()
     m = directory.member(u) or {"username": u}
     managed = sorted(p["key"] for p in directory.data["projects"] if u.lower() in managers_of(p))
     led = [t for t in directory.data["teams"] if (t.get("lead") or "").lower() == u.lower()]
     teams = directory.teams_of(u)
 
-    role = (config.ME_ROLE if not username else "") or m.get("role") or (
+    role = canon_role(config.ME_ROLE if not username else "") or canon_role(m.get("role")) or (
         "pm" if managed else "lead" if led else "dev")
     role = role if role in ROLE_LABEL else "dev"
     if role == "sm":
@@ -98,7 +109,7 @@ def profile(username: str | None = None) -> dict:
                 "projects": projects, "members": sorted(x["username"] for x in directory.data["members"] if x.get("active", True))}
     if role == "lead" and not led:          # ép vai trò lead nhưng chưa khai báo nhóm: dùng nhóm mình là thành viên
         led = [t for t in directory.data["teams"] if t["name"] in teams]
-    if role == "pm" and not managed:        # ép vai trò PM nhưng chưa khai báo project: mọi project
+    if role == "pm" and not managed:        # ép vai trò Team Lead nhưng chưa khai báo project: mọi project
         managed = sorted(p["key"] for p in directory.data["projects"])
 
     lead_members = sorted({x for t in led for x in t.get("members", [])} | ({u} if led else set()))
@@ -162,7 +173,7 @@ def scope_text(p: dict | None = None) -> str:
 
 def _apply(rule: str, msg: str, warnings: list[str]):
     if rule == "deny":
-        raise PolicyError(msg + " — vai trò hiện tại không được phép. Hãy nhờ trưởng nhóm/PM.")
+        raise PolicyError(msg + " — vai trò hiện tại không được phép. Hãy nhờ leader / Team Lead.")
     if rule == "warn":
         warnings.append(msg)
 
@@ -194,15 +205,15 @@ def check_edit(issue: dict, action: str = "edit") -> list[str]:
 
 
 def check_manage(kind: str) -> list[str]:
-    """kind: schedule | vs — lập lịch nhiệm vụ, khai báo VS / PM của VS."""
+    """kind: schedule | vs — lập lịch nhiệm vụ, khai báo VS / Team Lead của VS."""
     w = []
     _apply(POLICY[profile()["role"]][f"manage_{kind}"],
-           "Lập lịch nhiệm vụ" if kind == "schedule" else "Sửa danh sách VS / PM của VS", w)
+           "Lập lịch nhiệm vụ" if kind == "schedule" else "Sửa danh sách VS / Team Lead của VS", w)
     return w
 
 
 def check_nudge(usernames: list[str]) -> list[str]:
-    """Giục tiến độ người khác: PM/trưởng nhóm được; ngoài phạm vi thì cảnh báo; dev không được."""
+    """Giục tiến độ người khác: Team Lead / leader được; ngoài phạm vi thì cảnh báo; dev không được."""
     p, w = profile(), []
     others = [u for u in usernames if u.lower() != p["username"].lower()]
     if not others:

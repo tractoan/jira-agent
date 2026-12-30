@@ -149,7 +149,7 @@ Khi Jira không có thông tin bạn quản lý ai hay quản lý project nào, 
 | "Đổi tên nhóm tôi thành Backend, gọi tắt là BE" | Đổi tên, thêm biệt danh |
 | "Thêm Hoa vào nhóm BE", "Bỏ Tuấn khỏi nhóm" | Thêm hoặc bỏ thành viên |
 | "Kênh của nhóm là backend" | Gắn kênh Mattermost cho nhóm |
-| "Tôi quản lý dự án bán hàng và nhân sự" | Bạn là PM của ABC, HR → vai trò **PM** |
+| "Tôi quản lý dự án bán hàng và nhân sự" | Bạn là Team Lead của ABC, HR → vai trò **Team Lead** |
 | "Tôi không quản lý HR nữa" | Bỏ HR khỏi phạm vi |
 | "Gọi Nguyễn Văn Nam là Nam béo" | Thêm biệt danh |
 | "Sản phẩm Payment do nhóm BE phụ trách, gọi là thanh toán, ký hiệu PAY" | Cập nhật sản phẩm |
@@ -159,7 +159,7 @@ Khi Jira không có thông tin bạn quản lý ai hay quản lý project nào, 
 
 - **Ký hiệu sản phẩm** (vd `PAY`, `WAL`): gõ ký hiệu là agent hiểu ngay ("việc của WAL"). Repo có tên chứa ký hiệu được tự gắn (`abc-wal-api`). Sản phẩm thêm local dùng nhãn Jira `sp-<ký hiệu>`, và nhãn này giữ nguyên khi đổi tên. Sản phẩm lấy từ Component Jira chỉ sửa được tên gọi, ký hiệu, repo…, không xoá ở local được.
 - **Một lần xác nhận**: nhiều thay đổi trong cùng một yêu cầu (vd thêm người vào nhóm và đặt biệt danh) được gộp vào **một** khung Đồng ý/Huỷ. Thao tác không thay đổi gì (người đã ở trong nhóm, vai trò giữ nguyên, biệt danh đã có) được bỏ qua, không hỏi xác nhận.
-- Khai báo local **ghi đè** dữ liệu Jira: PM khai báo ở đây được dùng thay cho Project Lead trên Jira.
+- Khai báo local **ghi đè** dữ liệu Jira: Team Lead khai báo ở đây được dùng thay cho Project Lead trên Jira.
 - Tên người không rõ (vd "Hoa" có hai người) thì agent hỏi lại trước khi lưu.
 - Sửa nhóm chưa tồn tại thì agent báo và liệt kê các nhóm hiện có, không tự tạo nhóm rỗng.
 - Nếu `directory.json` đang lỗi cú pháp (do sửa tay), agent từ chối ghi để không làm mất dữ liệu.
@@ -253,7 +253,7 @@ Tab **Giám sát**, báo cáo sáng và câu hỏi "có việc gì đáng lo?" g
 - **mọi việc trong các project bạn quản lý**, kể cả việc chưa giao cho ai (cờ "CHƯA GIAO người làm");
 - **mọi việc của thành viên các nhóm bạn làm trưởng nhóm**, ở bất kỳ project nào.
 
-Bạn vừa là PM vừa là trưởng nhóm thì agent lấy cả hai. Khai báo phạm vi qua prompt: "nhóm tôi gồm…", "tôi quản lý dự án…".
+Bạn vừa là Team Lead vừa là trưởng nhóm thì agent lấy cả hai. Khai báo phạm vi qua prompt: "nhóm tôi gồm…", "tôi quản lý dự án…".
 
 Tab Giám sát hiển thị:
 - dòng **Phạm vi giám sát**;
@@ -273,9 +273,14 @@ Tab lấy tối đa `MONITOR_MAX_ISSUES` việc (mặc định 500, Jira trả n
 
 ## Vai trò: agent biết bạn là ai
 
-Agent điều chỉnh phạm vi, cách báo cáo và quyền thao tác theo vai trò của người đang dùng:
+Agent điều chỉnh phạm vi, cách báo cáo và quyền thao tác theo vai trò của người đang dùng. Thuật ngữ theo công ty:
 
-| | PM | Trưởng nhóm | Dev |
+- **Team Lead** = người **quản lý dự án** (project). Trong `.env`: `ME_ROLE=teamlead` (cũng nhận `pm`, `tl`).
+- **Leader** = **trưởng nhóm**, quản lý **nhóm thành viên**. Trong `.env`: `ME_ROLE=leader` (cũng nhận `lead`).
+
+Hai vai trò tách biệt; một người có thể vừa là Team Lead vừa là Leader (nhãn "Team Lead · Leader (Nhóm Payment)"). Trong chat: *"tôi là team lead dự án bán hàng"*, *"tôi là leader nhóm Backend"*, *"Team Lead của VS Payment là Nam"*.
+
+| | Team Lead | Leader (trưởng nhóm) | Dev |
 |---|---|---|---|
 | "Có việc gì đáng lo?" (phạm vi mặc định) | Mọi việc trong project mình quản lý | Mọi việc của thành viên nhóm (mọi project) | Việc của mình |
 | Báo cáo tập trung vào | Tiến độ dự án, trễ hạn, phân bổ nguồn lực | Ai đang kẹt, PR chờ review, ai ít việc | Việc hôm nay, hạn sắp tới, PR của mình |
@@ -289,7 +294,7 @@ Cảnh báo ⚠ hiện bằng chữ đỏ trên khung Đồng ý/Huỷ. Câu nh�
 **Cách agent xác định vai trò** (ưu tiên từ trên xuống):
 1. `ME_ROLE` trong `.env`, để ép vai trò cho máy này.
 2. Trường `"role"` của bạn trong `directory.json`, vd `{"username": "tuanlm", "role": "lead"}`.
-3. Là **Project Lead** trên Jira (tự lấy khi đồng bộ) hoặc là `"manager"` của project trong `directory.json` → PM.
+3. Là **Project Lead** trên Jira (tự lấy khi đồng bộ) hoặc là `"manager"` của project trong `directory.json` → Team Lead.
 4. Là `"lead"` của một nhóm trong `directory.json` → Trưởng nhóm.
 5. Còn lại → Dev.
 
@@ -329,7 +334,7 @@ Mọi tin nhắn đều qua khung **Đồng ý/Huỷ**, hiện đúng người n
 **Giục tiến độ:** mặc định chỉ giục việc **có cảnh báo** (quá hạn, đứng yên, chưa có code); nói "mọi việc đang mở" để giục cả việc chưa có cảnh báo. Ai đang có commit đều đặn và chưa quá hạn sẽ không bị giục.
 
 **Theo vai trò:**
-- PM và trưởng nhóm được giục; giục người ngoài phạm vi phụ trách thì có ⚠ cảnh báo.
+- Team Lead và trưởng nhóm được giục; giục người ngoài phạm vi phụ trách thì có ⚠ cảnh báo.
 - Dev không giục người khác được, nhưng vẫn nhắn tin bình thường.
 
 Nhắn riêng quá `MM_MAX_RECIPIENTS` người (mặc định 30) trong một lần thì bị dừng; khi đó hãy đăng vào kênh.
@@ -362,7 +367,7 @@ Bổ sung trong `directory.json`:
 
 ## Scrum Master: lịch sprint, value stream, lịch nhắc tự động
 
-Đặt `ME_ROLE=sm`. Tab **Scrum** trên web hiển thị lịch sprint, các VS và PM, và form kết nối Confluence. Các lịch nhắc nằm ở tab **Tự động hoá** (thêm / xoá ngay trên tab hoặc qua chat).
+Đặt `ME_ROLE=sm`. Tab **Scrum** trên web hiển thị lịch sprint, các VS và Team Lead, và form kết nối Confluence. Các lịch nhắc nằm ở tab **Tự động hoá** (thêm / xoá ngay trên tab hoặc qua chat).
 
 Với Scrum Master, tab **Giám sát** mặc định bị ẩn. Muốn hiện: đặt `UI_SHOW_MONITOR=true` trong `.env`, hoặc gõ trong chat *"hiện tab giám sát"* (giao diện đổi ngay, không cần tải lại). *"Ẩn tab giám sát"* / *"để mặc định"* để đổi lại. Công cụ giám sát trong chat vẫn dùng được khi tab bị ẩn.
 
@@ -383,20 +388,20 @@ Cấu hình kết nối, chọn một trong ba cách:
   /confluence            (xem trạng thái)
   ```
 
-**2. Value stream (VS) và PM.** Tên sprint trên Jira có thêm tên VS, vd `VS Payment Sprint 2.3`. Một sprint Jira thuộc VS khi tên
+**2. Value stream (VS) và Team Lead.** Tên sprint trên Jira có thêm tên VS, vd `VS Payment Sprint 2.3`. Một sprint Jira thuộc VS khi tên
 chứa chuỗi nhận diện của VS **và** mã sprint đúng nguyên số (`2.3` không khớp `2.31`, `12.3`).
-- *"PM của VS Payment là Nam và Lan, sprint Jira có chữ 'VS Payment'"*
-- *"Bỏ Lan khỏi PM VS Payment"*, *"VS Core thuộc project CORE, kênh dev/vs-core"*
+- *"Team Lead của VS Payment là Nam và Lan, sprint Jira có chữ 'VS Payment'"*
+- *"Bỏ Lan khỏi Team Lead VS Payment"*, *"VS Core thuộc project CORE, kênh dev/vs-core"*
 
 Lưu trong `directory.json` mục `value_streams` (xem `directory.example.json`).
 
 **3. Lịch nhắc.** Mốc tính theo lịch sprint; "N ngày trước" là **ngày làm việc** (`SCHEDULE_WORKDAYS`).
-- *"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi PM của VS"*
-- *"7h sáng ngày cuối mỗi sprint nhắc PM đóng sprint"*
+- *"Trước khi kết thúc sprint 2 ngày, 9h sáng, tổng hợp việc còn lại của từng VS gửi Team Lead của VS"*
+- *"7h sáng ngày cuối mỗi sprint nhắc Team Lead đóng sprint"*
 - *"Ngày đầu sprint 8h30 nhắn kênh dev/general: Bắt đầu {sprint}, kết thúc {end}"*
 - *"Các lịch nhắc đang có"*, *"Tắt r2"*, *"Đổi r1 sang 10h"*, *"Xem trước tin của r1"*, *"Gửi ngay r1"*
 
-Tin tổng hợp gửi riêng từng PM (hoặc đăng kênh VS nếu chọn `via=channel`), nhóm theo người làm, kèm link Jira.
+Tin tổng hợp gửi riêng từng Team Lead (hoặc đăng kênh VS nếu chọn `via=channel`), nhóm theo người làm, kèm link Jira.
 Mattermost tắt thì tin được đưa vào **Nhắc nhở hôm nay** trên web.
 
 **Ai chạy lịch:**
@@ -542,7 +547,7 @@ Màn hình chia đôi: **Trò chuyện** luôn ở nửa trái, các tab khác h
   - *Lịch nhắc theo sprint*: chọn việc cần làm, mốc (kết thúc / bắt đầu sprint / hằng ngày), số ngày trước hoặc sau, giờ, VS. Bấm **Xem trước** để thấy lần chạy tới và cảnh báo, rồi **Đồng ý lưu**. Xoá cũng có bước xác nhận. Ngoài ra có Xem trước tin / Gửi ngay / Tắt.
   - *Nhắc nhở nhiệm vụ quan trọng*: chọn nhiệm vụ có sẵn hoặc nhập việc mới không có trên Jira, chọn lặp lại, ngày, giờ. Có Xong / Tắt / Xoá.
   - *Tự cập nhật nhiệm vụ quan trọng*: nhập project hoặc value stream, chu kỳ, điều kiện JQL thêm. Có Chạy ngay / Tắt / Xoá.
-- **Scrum**: lịch sprint, value stream và PM, kết nối Confluence.
+- **Scrum**: lịch sprint, value stream và Team Lead, kết nối Confluence.
 - **Tải PDF** (tab Nhiệm vụ quan trọng, Giám sát và Scrum): bấm **⬇ Tải PDF**, máy chủ tạo file PDF (thư viện reportlab) và trình duyệt tải về ngay, không qua hộp thoại in. File gồm đúng nội dung đang hiển thị: tab Nhiệm vụ quan trọng theo tick "Ẩn việc đã xong", tab Giám sát theo bộ lọc đang chọn.
 - **Xuất PDF từ khung chat**: yêu cầu kèm điều kiện, trợ lý tạo file và trả nút **📄 Tải PDF**:
 
@@ -677,7 +682,7 @@ schtasks /create /tn "Bao cao Jira" /tr "C:\pm-agent\bao-cao.bat" /sc weekly /d 
 | `roles.py` | Vai trò, phạm vi phụ trách, luật thao tác |
 | `directory.py`, `sync_directory.py` | Danh bạ, tự đồng bộ, khớp tên thông minh |
 | `confluence_client.py`, `sprint_calendar.py` | Đọc trang Confluence, phân tích bảng / ảnh lịch sprint (`sprint_calendar.json`) |
-| `value_streams.py` | Value stream, PM của VS, ghép sprint Jira theo VS + mã sprint |
+| `value_streams.py` | Value stream, Team Lead của VS, ghép sprint Jira theo VS + mã sprint |
 | `scheduler.py`, `chay-lich.bat`, `Jenkinsfile.schedules.example` | Lịch nhắc của Scrum Master (`schedules.json`, `schedule_state.json`) |
 | `main.py` | Giao diện dòng lệnh (`/reset`, `/exit`, `/confluence`, `--report`, `--yes`, `--run-schedules`, `--sync-calendar`) |
 

@@ -729,9 +729,9 @@ def prep_project_manage(args: dict) -> tuple[dict, dict]:
     who = resolve_user(args["manager"]) if args.get("manager") else me
     show = {"Project": ", ".join(f"{k} ({(next((p for p in directory.data['projects'] if p['key'] == k), {}) or {}).get('name', '')})"
                                  for k in keys),
-            "Thao tác": ("Đặt " if action == "add" else "Bỏ ") + _display(who) + " làm PM quản lý",
+            "Thao tác": ("Đặt " if action == "add" else "Bỏ ") + _display(who) + " làm Team Lead quản lý",
             "Lưu vào": "directory.json (local)"}
-    warnings = [f"PM là {_display(who)}, không phải bạn"] if who.lower() != me.lower() else []
+    warnings = [f"Team Lead là {_display(who)}, không phải bạn"] if who.lower() != me.lower() else []
     return {"_change": {"keys": keys, "action": action, "manager": who}}, _warn(show, warnings)
 
 
@@ -757,6 +757,8 @@ def prep_member_update(args: dict) -> tuple[dict, dict]:
     me = roles.me()
     u = resolve_user(args.get("person") or "tôi")
     role = (args.get("role") or "").strip().lower() or None
+    if role and role != "auto":
+        role = roles.canon_role(role) or role       # 'team lead' -> pm, 'leader' / 'trưởng nhóm' -> lead
     if role and role not in ("pm", "lead", "dev", "auto"):
         raise ResolveError({"error": "role phải là pm, lead, dev hoặc auto (tự xác định)"})
     ch = {"username": u, "role": role, "add_aliases": _as_list(args.get("add_aliases")),
@@ -1455,7 +1457,7 @@ def vs_list() -> list[dict]:
     idx = vsm.SprintIndex(jira, "active,future") if cur else None
     out = []
     for v in vsm.all_vs():
-        item = {"vs": v["name"], "code": v.get("code"), "pms": [_display(p) for p in v.get("pms", [])],
+        item = {"vs": v["name"], "code": v.get("code"), "team_leads": [_display(p) for p in v.get("pms", [])],
                 "projects": v.get("projects"), "channel": v.get("channel"), "aliases": v.get("aliases")}
         if idx:
             try:
@@ -1482,12 +1484,12 @@ def prep_vs_update(args: dict) -> tuple[dict, dict]:
           "sprint_match": _as_list(args.get("sprint_match")),
           "channel": _channel_ref(args.get("channel")), "via": args.get("via")}
     if cur is None and (ch["delete"] or (not ch["add_pms"] and not ch["code"] and not ch["add_projects"])):
-        raise ResolveError({"error": f"Không thấy VS '{name}'. Tạo mới cần ít nhất PM, mã hoặc project.",
+        raise ResolveError({"error": f"Không thấy VS '{name}'. Tạo mới cần ít nhất Team Lead, mã hoặc project.",
                             "value_streams": [v["name"] for v in vsm.all_vs()]})
     show = {"VS": ch["vs"] + (" (tạo mới)" if ch["create"] else "")}
     if ch["delete"]:
         show["Thao tác"] = "XOÁ VS khỏi danh bạ local"
-    for k, lbl, f in (("add_pms", "Thêm PM", _names), ("remove_pms", "Bỏ PM", _names), ("code", "Mã VS", str),
+    for k, lbl, f in (("add_pms", "Thêm Team Lead", _names), ("remove_pms", "Bỏ Team Lead", _names), ("code", "Mã VS", str),
                       ("add_aliases", "Tên gọi khác", ", ".join), ("add_projects", "Project", ", ".join),
                       ("remove_projects", "Bỏ project", ", ".join),
                       ("sprint_match", "Nhận diện sprint Jira theo", ", ".join), ("channel", "Kênh Mattermost", str)):
@@ -1518,7 +1520,8 @@ def apply_vs(_change: dict) -> dict:
                 v[k] = c[k]
     directory.update_manual(change)
     v = vsm.get(c["vs"])
-    return {"saved": "directory.json", "vs": v and {k: v.get(k) for k in ("name", "code", "pms", "projects", "channel")},
+    return {"saved": "directory.json", "vs": v and {**{k: v.get(k) for k in ("name", "code", "projects", "channel")},
+                                                   "team_leads": v.get("pms")},
             **({} if v else {"deleted": c["vs"]})}
 
 
@@ -1578,7 +1581,7 @@ def prep_schedule_add(args: dict) -> tuple[dict, dict]:
     return {"rule": r}, _warn(show, w)
 
 
-ACTION_NAMES = {"vs_remaining": "Tổng hợp việc còn lại của VS", "remind_close": "Nhắc PM đóng sprint", "message": "Tin nhắn định kỳ"}
+ACTION_NAMES = {"vs_remaining": "Tổng hợp việc còn lại của VS", "remind_close": "Nhắc Team Lead đóng sprint", "message": "Tin nhắn định kỳ"}
 
 
 def apply_schedule_add(rule: dict) -> dict:
@@ -2302,11 +2305,11 @@ TOOLS = {
     },
     "project_manage": {
         "fn": apply_projects, "write": True, "prepare": prep_project_manage, "refresh_prompt": True,
-        "desc": "Khai báo PM QUẢN LÝ project trong danh bạ local (dùng khi Jira không có thông tin này). "
+        "desc": "Khai báo Team Lead QUẢN LÝ project trong danh bạ local (dùng khi Jira không có thông tin này). "
                 "Vd 'tôi quản lý dự án bán hàng và nhân sự', 'tôi không quản lý HR nữa'. Ghi đè Project Lead của Jira.",
         "params": {"projects": ("array", "Tên / mã project", True),
                    "action": ("string", "add (mặc định) hoặc remove", False),
-                   "manager": ("string", "PM (mặc định: người dùng)", False)},
+                   "manager": ("string", "Team Lead (mặc định: người dùng)", False)},
     },
     "member_update": {
         "fn": apply_member, "write": True, "prepare": prep_member_update, "refresh_prompt": True,
@@ -2314,7 +2317,7 @@ TOOLS = {
                 "Vd 'gọi Nguyễn Văn Nam là Nam béo', 'tôi là trưởng nhóm'. KHÔNG dùng để thêm người vào nhóm (dùng "
                 "team_update); chỉ gọi khi người dùng yêu cầu rõ vai trò / biệt danh / tài khoản.",
         "params": {"person": ("string", "Tên người (bỏ trống = tôi)", False),
-                   "role": ("string", "pm / lead / dev / auto", False),
+                   "role": ("string", "pm (= Team Lead, quản lý dự án) / lead (= Leader, trưởng nhóm quản lý nhóm thành viên) / dev / auto", False),
                    "add_aliases": ("array", "Biệt danh thêm", False), "remove_aliases": ("array", "Biệt danh bỏ", False),
                    "mattermost": ("string", "Username Mattermost", False), "gitea": ("string", "Username Gitea", False)},
     },
@@ -2590,15 +2593,15 @@ TOOLS = {
     },
     "vs_list": {
         "fn": vs_list, "write": False,
-        "desc": "Danh sách VALUE STREAM (VS): PM của từng VS, project, kênh, và sprint Jira của VS ứng với sprint hiện tại.",
+        "desc": "Danh sách VALUE STREAM (VS): Team Lead của từng VS, project, kênh, và sprint Jira của VS ứng với sprint hiện tại.",
         "params": {},
     },
     "vs_update": {
         "fn": apply_vs, "write": True, "prepare": prep_vs_update, "refresh_prompt": True,
-        "desc": "Khai báo / sửa VS: PM của VS (thêm/bỏ), mã VS, tên gọi, project, chuỗi nhận diện sprint Jira của VS, kênh. "
-                "Vd 'PM của VS Payment là Hoà và Nam'.",
-        "params": {"vs": ("string", "Tên VS", True), "add_pms": ("array", "PM cần thêm", False),
-                   "remove_pms": ("array", "PM cần bỏ", False), "code": ("string", "Mã VS", False),
+        "desc": "Khai báo / sửa VS: Team Lead của VS (thêm/bỏ), mã VS, tên gọi, project, chuỗi nhận diện sprint Jira của VS, kênh. "
+                "Vd 'Team Lead của VS Payment là Hoà và Nam'.",
+        "params": {"vs": ("string", "Tên VS", True), "add_pms": ("array", "Team Lead cần thêm", False),
+                   "remove_pms": ("array", "Team Lead cần bỏ", False), "code": ("string", "Mã VS", False),
                    "remove_projects": ("array", "Bỏ project khỏi VS (kể cả mã sai / không còn trên Jira)", False),
                    "add_aliases": ("array", "Tên gọi khác", False), "add_projects": ("array", "Project của VS", False),
                    "sprint_match": ("array", "Chuỗi có trong tên sprint Jira của VS (vd 'VS Payment')", False),
@@ -2611,7 +2614,7 @@ TOOLS = {
     "schedule_add": {
         "fn": apply_schedule_add, "write": True, "prepare": prep_schedule_add,
         "desc": "LẬP LỊCH nhiệm vụ theo mốc sprint. Vd 'trước khi kết thúc sprint 2 ngày, 9h, tổng hợp việc còn lại của VS gửi "
-                "PM của VS' -> event=sprint_end, offset_days=-2, time=09:00, action=vs_remaining; 'nhắc PM đóng sprint 7h sáng "
+                "Team Lead của VS' -> event=sprint_end, offset_days=-2, time=09:00, action=vs_remaining; 'nhắc Team Lead đóng sprint 7h sáng "
                 "ngày cuối sprint' -> event=sprint_end, offset_days=0, time=07:00, action=remind_close.",
         "params": {"event": ("string", "sprint_end / sprint_start / daily", True),
                    "offset_days": ("integer", "Số ngày so với mốc (âm = trước)", False),

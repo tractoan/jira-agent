@@ -3,7 +3,9 @@
 Repo gồm hai gói: `pm-agent/` (trợ lý trên máy người dùng, phần lớn ghi chú dưới đây) và `ci-checker/` (chạy trên Jenkins).
 Đường dẫn bên dưới tính từ `pm-agent/` trừ khi ghi khác.
 
-Trợ lý AI giúp team lead / PM / Scrum Master giao việc trên Jira và giám sát trên Gitea, chat qua web (tiếng Việt).
+Trợ lý AI giúp Team Lead (quản lý dự án) / Leader (trưởng nhóm) / Scrum Master giao việc trên Jira và giám sát trên Gitea,
+chat qua web (tiếng Việt). **Thuật ngữ công ty:** "Team Lead" = quản lý dự án (mã vai trò nội bộ `pm`), "Leader" = trưởng nhóm
+quản lý nhóm thành viên (mã `lead`). Chữ hiển thị KHÔNG dùng "PM"; mã nội bộ giữ nguyên để cấu hình cũ vẫn chạy.
 Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục liên quan trước khi sửa). Hướng dẫn người dùng: `README.md`.
 `ci-checker/` (chạy trên Jenkins, kiểm tra từng commit) có bản `jira_client.py` riêng, cũ hơn (chưa có `PROXY_BYPASS`, PI, sprint).
 
@@ -32,7 +34,8 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
   `roles.PolicyError` (chặn theo vai trò).
 - `directory.py` (+ `sync_directory.py`): danh bạ project / sản phẩm / nhóm / người / repo / kênh / value stream;
   `directory.cache.json` tự đồng bộ, `directory.json` khai báo tay, gộp theo khoá; khớp tên mờ không dấu (`norm`).
-- `roles.py`: vai trò `sm` / `pm` / `lead` / `dev`, phạm vi giám sát, bảng `POLICY` (allow / warn / deny).
+- `roles.py`: vai trò `sm` / `pm` (Team Lead) / `lead` (Leader) / `dev` (`canon_role` nhận cả `teamlead`, `leader`…), phạm vi
+  giám sát, bảng `POLICY` (allow / warn / deny).
 - `jira_client.py`, `gitea_client.py`, `mattermost_client.py`, `notify.py`, `notes.py`, `confluence_client.py`,
   `sprint_calendar.py` (lịch PI/Iteration: PI2 + Iteration 3 = Sprint 2.3), `value_streams.py`, `scheduler.py` (lịch nhắc),
   `important.py` (nhiệm vụ quan trọng, lịch nhắc cho từng việc, quy tắc tự cập nhật theo chu kỳ phút),
@@ -60,4 +63,4 @@ Tài liệu thiết kế đầy đủ: `docs/THIET_KE_HE_THONG.md` (đọc mục
 ## Kiểm thử
 Chưa có bộ test chính thức. Cách đã dùng: dựng server giả (`http.server`) cho Jira / Confluence / Mattermost, giả LLM bằng
 cách thay `agent.LLM`, chạy hàm `prep_*` / công cụ trực tiếp; giao diện kiểm bằng Playwright. Chạy thử trên **mọi** phiên bản
-3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.29).
+3.9, 3.10, 3.11, 3.12, 3.13 (cài `requirements.txt` vào venv trống cho từng bản). Sau khi sửa, cập nhật README, `.env.example` và `docs/THIET_KE_HE_THONG.md` (thêm dòng lịch sử phiên bản; hiện tại v1.30).

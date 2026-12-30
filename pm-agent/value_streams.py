@@ -1,4 +1,4 @@
-"""Value Stream (VS): danh sách VS, PM của từng VS, tìm sprint Jira của VS theo mã sprint (vd 2.3).
+"""Value Stream (VS): danh sách VS, Team Lead của từng VS, tìm sprint Jira của VS theo mã sprint (vd 2.3).
 
 Khai báo trong directory.json (qua chat bằng vs_update, hoặc sửa tay):
   "value_streams": [{"name": "Payment", "code": "PAY", "aliases": ["thanh toán"], "pms": ["hoapm"],

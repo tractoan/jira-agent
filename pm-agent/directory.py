@@ -480,7 +480,7 @@ class Directory:
         vss = self.data.get("value_streams", [])
         if vss:
             lines.append("Value stream (VS): " + "; ".join(
-                v["name"] + (f" [{v['code']}]" if v.get("code") else "") + f" — PM: {', '.join(v.get('pms', [])) or 'chưa có'}"
+                v["name"] + (f" [{v['code']}]" if v.get("code") else "") + f" — Team Lead: {', '.join(v.get('pms', [])) or 'chưa có'}"
                 for v in vss))
         repos = [r for r in self.data["repos"] if r.get("monitor", True)]
         if repos and len(repos) <= 60:

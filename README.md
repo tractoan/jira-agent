@@ -4,7 +4,7 @@ Hệ thống trợ lý AI quản lý công việc trên **Jira Server 7.10.2** v
 
 | Thư mục | Chạy ở đâu | Vai trò |
 |---|---|---|
-| [`pm-agent/`](pm-agent/README.md) | Máy của PM / trưởng nhóm / Scrum Master | Chat qua web để giao việc, giám sát tiến độ, nhắn Mattermost, lịch sprint từ Confluence, lịch nhắc tự động |
+| [`pm-agent/`](pm-agent/README.md) | Máy của Team Lead / trưởng nhóm / Scrum Master | Chat qua web để giao việc, giám sát tiến độ, nhắn Mattermost, lịch sprint từ Confluence, lịch nhắc tự động |
 | [`ci-checker/`](ci-checker/README.md) | Jenkins | Kiểm tra từng commit trên Gitea: mã issue Jira, cập nhật trạng thái, AI review |
 
 Tài liệu thiết kế: [`pm-agent/docs/THIET_KE_HE_THONG.md`](pm-agent/docs/THIET_KE_HE_THONG.md).
