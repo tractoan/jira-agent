@@ -114,12 +114,51 @@ def check(name, base, probe, auth, auth_probe):
     return bool(status and status < 400)
 
 
+def check_project_keys() -> bool:
+    """Mã project khai báo trong danh bạ / value stream / quy tắc tự cập nhật mà Jira không có (hoặc không có quyền xem)."""
+    import re as _re
+    print("\n=== Mã project trong danh bạ")
+    try:
+        from directory import directory
+        directory.reload()
+        import tools
+        vis = {p["key"].upper() for p in tools.jira.visible_projects()}
+    except Exception as e:
+        print(f"  {WARN} Không kiểm tra được: {e}")
+        return True
+    if not vis:
+        print(f"  {WARN} Jira không trả project nào cho tài khoản {config.JIRA_USER} (thiếu quyền Browse Projects?)")
+        return False
+    d = directory.data
+    keys = {k for t in d.get("teams", []) for k in t.get("projects", [])}
+    keys |= {k for v in d.get("value_streams", []) for k in v.get("projects", [])}
+    keys |= {p["key"] for p in d.get("projects", []) if p.get("key")}
+    keys |= {str(p["project"]) for p in d.get("products", []) if p.get("project")}
+    try:
+        import important
+        for r in important.rules():
+            for m in _re.finditer(r'project\s*(?:=|in)\s*\(?([^)]*?)(?:\)|\s+AND|\s*$)', r.get("jql", ""), _re.I):
+                keys |= {x.strip(' "\'') for x in m.group(1).split(",") if x.strip(' "\'')}
+    except Exception:
+        pass
+    bad = sorted(k for k in keys if k.upper() not in vis and not tools.jira_has_project(k))
+    if not bad:
+        print(f"  {OK} {len(keys)} mã project đang dùng đều có trên Jira ({len(vis)} project xem được)")
+        return True
+    for k in bad:
+        print(f"  {BAD} '{k}' không có trên Jira (hoặc không có quyền xem) — khai báo trong: {', '.join(tools._where_declared(k)) or '?'}")
+    print(f"  → Sửa trong directory.json / qua chat (vd 'bỏ project {bad[0]} khỏi VS ...'), hoặc xoá và tạo lại quy tắc tự cập nhật.")
+    return False
+
+
 def main():
     sysproxy = {k: v for k, v in urllib.request.getproxies().items() if k in ("http", "https", "no")}
     print(f"Python {sys.version.split()[0]}" + (f"  {config.python_warning()}" if config.python_warning() else "  (trong khoảng đã kiểm thử 3.9 – 3.13)"))
     print("Proxy hệ thống:", sysproxy or "không có",
           "| PROXY_BYPASS =", not config.USE_SYSTEM_PROXY, "| CONNECT_TIMEOUT =", config.CONNECT_TIMEOUT, "giây")
     results = {s[0]: check(*s) for s in services()}
+    if results.get("Jira"):
+        results["Mã project"] = check_project_keys()
     import exports      # tạo file PDF: thư viện reportlab + font tiếng Việt (không cần mạng)
     pdf = exports.check()
     print("\n=== Tạo file PDF")

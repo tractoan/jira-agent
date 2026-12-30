@@ -62,16 +62,82 @@ def resolve_user(query: str, team: str | None = None) -> str:
                         "candidates": [_cand_member(m, sc) for m, sc in ranked] or "không có ai khớp"})
 
 
+def _where_declared(key: str) -> list[str]:
+    """Mã project này đang được khai báo ở đâu trong danh bạ (để người dùng biết chỗ sửa)."""
+    k, out = key.upper(), []
+    d = directory.data
+    out += [f"nhóm '{t['name']}'" for t in d.get("teams", []) if k in [x.upper() for x in t.get("projects", [])]]
+    out += [f"value stream '{v['name']}'" for v in d.get("value_streams", []) if k in [x.upper() for x in v.get("projects", [])]]
+    out += [f"danh sách project (quản lý: {p.get('manager')})" if p.get("manager") else "danh sách project"
+            for p in d.get("projects", []) if p.get("key", "").upper() == k]
+    out += [f"sản phẩm '{p.get('name')}'" for p in d.get("products", []) if str(p.get("project", "")).upper() == k]
+    try:
+        import important
+        out += [f"quy tắc tự cập nhật {r['id']}" for r in important.rules()
+                if re.search(rf'(?<![A-Za-z0-9_]){re.escape(k)}(?![A-Za-z0-9_-])', r.get("jql", ""), re.I)]
+    except Exception:
+        pass
+    return out
+
+
+def check_project_key(key: str) -> str:
+    """Kiểm tra mã project với Jira: có thì trả mã hiện tại (mã cũ của project đã đổi mã -> mã mới); không có / không có
+    quyền xem -> ResolveError (missing_project) kèm project gần giống và chỗ đang khai báo mã đó.
+    Không lấy được danh sách project từ Jira thì không kết luận (giữ nguyên mã)."""
+    k = (key or "").strip()
+    try:
+        vis = jira.visible_projects()
+    except Exception:
+        return k
+    if not vis or not k:
+        return k
+    by = {p["key"].upper(): p for p in vis}
+    if k.upper() in by:
+        return by[k.upper()]["key"]
+    p = jira.project_by_key(k)                 # mã cũ sau khi đổi mã project
+    if p and p["key"].upper() in by:
+        return p["key"]
+    ranked = sorted(((p, directory._score(k, [p["key"], p.get("name", "")], set())) for p in vis), key=lambda t: -t[1])
+    where = _where_declared(k)
+    raise ResolveError({
+        "error": f"Không có project '{k}' trên Jira, hoặc tài khoản Jira '{config.JIRA_USER}' không có quyền xem project này."
+                 + (f" Mã này đang được khai báo trong: {', '.join(where)} — hãy sửa lại cho đúng." if where else ""),
+        "missing_project": k, "declared_in": where,
+        "candidates": [{"key": p["key"], "name": p.get("name"), "score": round(sc, 2)} for p, sc in ranked[:5] if sc >= 0.3]
+                      or [{"key": p["key"], "name": p.get("name")} for p in vis[:8]]})
+
+
+def jira_has_project(key: str) -> bool:
+    """True chỉ khi XÁC NHẬN được project có trên Jira (mã hiện tại hoặc mã cũ)."""
+    try:
+        vis = {p["key"].upper() for p in jira.visible_projects()}
+    except Exception:
+        return False
+    return key.upper() in vis or bool((jira.project_by_key(key) or {}).get("key", "").upper() in vis)
+
+
+def _resolve_for_remove(query: str, existing: list[str]) -> str:
+    """Bỏ project khỏi danh bạ: mã trùng mã đang khai báo thì nhận luôn, KHÔNG hỏi Jira (để gỡ được mã sai / đã xoá)."""
+    q = (query or "").strip()
+    hit = next((k for k in existing if k.upper() == q.upper()), None)
+    return hit or resolve_project(q)
+
+
 def resolve_project(query: str) -> str:
     q = (query or "").strip() or config.JIRA_DEFAULT_PROJECT
     if not directory.loaded:
-        return q
+        return check_project_key(q)        # danh bạ chưa đồng bộ: không để chữ gõ tự do đi thẳng vào JQL
     ranked = directory.match_project(q)
     if _weak(ranked) and directory.refresh_on_miss():
         ranked = directory.match_project(q)
     hit = directory.pick(ranked)
     if hit:
-        return hit["key"]
+        return check_project_key(hit["key"])
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{1,11}", q) and (not ranked or ranked[0][1] < 0.85):
+        # trông như một mã project mà danh bạ chưa có: hỏi Jira — có thì dùng, không có thì báo rõ mã này không tồn tại
+        if jira_has_project(q):
+            return check_project_key(q)
+        check_project_key(q)                # ném ResolveError(missing_project) nếu Jira xác nhận được là không có
     raise ResolveError({"error": f"Không chắc project '{q}' là project nào. Hãy hỏi lại người dùng.",
                         "candidates": [{"key": p["key"], "name": p.get("name"), "score": sc} for p, sc in ranked]
                         or [{"key": p["key"], "name": p.get("name")} for p in directory.data["projects"]]})
@@ -580,7 +646,7 @@ def prep_team_update(args: dict) -> tuple[dict, dict]:
           "add_members": [resolve_user(x) for x in _as_list(args.get("add_members"))],
           "remove_members": [resolve_user(x) for x in _as_list(args.get("remove_members"))],
           "add_projects": [resolve_project(x) for x in _as_list(args.get("add_projects"))],
-          "remove_projects": [resolve_project(x) for x in _as_list(args.get("remove_projects"))],
+          "remove_projects": [_resolve_for_remove(x, (existing or {}).get("projects", [])) for x in _as_list(args.get("remove_projects"))],
           "add_aliases": _as_list(args.get("add_aliases")),
           "channel": _channel_ref(args.get("channel"))}
     if existing:   # bỏ phần không thay đổi: người đã có trong nhóm, người không có để bỏ...
@@ -655,10 +721,11 @@ def apply_team(_change: dict) -> dict:
 
 def prep_project_manage(args: dict) -> tuple[dict, dict]:
     me = roles.me()
-    keys = [resolve_project(x) for x in _as_list(args.get("projects"))]
+    action = "remove" if (args.get("action") or "add").lower() in ("remove", "bo", "bỏ", "xoa", "xoá") else "add"
+    known = [p["key"] for p in directory.data["projects"]]
+    keys = [(_resolve_for_remove(x, known) if action == "remove" else resolve_project(x)) for x in _as_list(args.get("projects"))]
     if not keys:
         raise ResolveError({"error": "Chưa rõ project nào."})
-    action = "remove" if (args.get("action") or "add").lower() in ("remove", "bo", "bỏ", "xoa", "xoá") else "add"
     who = resolve_user(args["manager"]) if args.get("manager") else me
     show = {"Project": ", ".join(f"{k} ({(next((p for p in directory.data['projects'] if p['key'] == k), {}) or {}).get('name', '')})"
                                  for k in keys),
@@ -913,6 +980,49 @@ def product_jql(p: dict) -> str:
     return f'project = {p["project"]} AND labels = "{product_label(p)}"'
 
 
+def _drop_projects(jql: str, keys: list[str]) -> str | None:
+    """Bỏ các mã project trong mọi 'project in (...)' của JQL; danh sách rỗng thì bỏ cả vế OR đó.
+    Không bỏ được (vd chỉ có một điều kiện project) -> None."""
+    bad = {k.upper() for k in keys}
+
+    def fix(m):
+        items = [x.strip() for x in m.group(1).split(",") if x.strip()]
+        keep = [x for x in items if x.strip('"\'').upper() not in bad]
+        return "project in (" + ", ".join(keep) + ")" if keep else "\x00"
+    out = re.sub(r"project\s+in\s*\(([^)]*)\)", fix, jql, flags=re.I)
+    out = re.sub(r'project\s*=\s*"?([A-Za-z][A-Za-z0-9_]*)"?', lambda m: "\x00" if m.group(1).upper() in bad else m.group(0), out, flags=re.I)
+    out = re.sub(r"\x00\s+OR\s+|\s+OR\s+\x00", "", out, flags=re.I)
+    if "\x00" in out or out == jql:
+        return None
+    return re.sub(r"\(\s*([^()]*?)\s*\)(?=\s+AND\b)", lambda m: m.group(0) if " OR " in m.group(1).upper() else m.group(1), out)
+
+
+def _search_tolerant(jql: str, n: int, **kw) -> tuple[list[dict], list[str], str]:
+    """jira.search; nếu Jira báo project không tồn tại (mã sai trong danh bạ / phạm vi) thì bỏ mã đó và chạy lại.
+    Trả (issues, mã đã bỏ, JQL đã chạy)."""
+    dropped: list[str] = []
+    for _ in range(6):
+        try:
+            return jira.search(jql, n, **kw), dropped, jql
+        except JiraError as e:
+            miss = list(getattr(e, "missing_projects", []) or [])
+            new = _drop_projects(jql, miss) if miss else None
+            if not new:
+                raise
+            dropped += miss
+            jql = new
+    return jira.search(jql, n, **kw), dropped, jql
+
+
+def _dropped_note(dropped: list[str]) -> str:
+    parts = []
+    for k in dropped:
+        w = _where_declared(k)
+        parts.append(k + (f" (khai báo trong {', '.join(w)})" if w else ""))
+    return ("Bỏ qua project không có trên Jira hoặc tài khoản không có quyền xem: " + "; ".join(parts)
+            + ". Hãy sửa lại mã project trong danh bạ / value stream.")
+
+
 def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = None, project: str | None = None,
             product: str | None = None, sprint: str | None = None) -> dict:
     """Đối chiếu issue Jira đang mở với hoạt động trên Gitea và gắn cờ cảnh báo."""
@@ -939,11 +1049,12 @@ def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = Non
     if sprint_cond:
         head, _, order = jql.partition(" ORDER BY ")
         jql = f"{sprint_cond} AND {head}" + (f" ORDER BY {order}" if order else "")
-    issues = jira.search(jql, max_issues)
+    issues, dropped, jql = _search_tolerant(jql, max_issues)   # mã project sai trong phạm vi -> bỏ mã đó, vẫn báo cáo
     total = getattr(jira, "last_total", len(issues))
     if not issues:
         return {"jql": jql, "scope": roles.scope_text(prof) if default_scope else None, "issues": [],
-                "members": _member_summary([], prof) if default_scope else [], "note": "Không có issue nào khớp JQL."}
+                "members": _member_summary([], prof) if default_scope else [],
+                "note": "Không có issue nào khớp JQL." + (" " + _dropped_note(dropped) if dropped else "")}
 
     activity = activity_by_scope(issues)
     now = datetime.now(timezone.utc)
@@ -1006,7 +1117,9 @@ def monitor(jql: str | None = None, max_issues: int = 30, team: str | None = Non
     return {"jql": jql, "scope": roles.scope_text(prof) if default_scope else None,
             "checked_at": now.isoformat(timespec="minutes"),
             "total": total, "shown": len(report),
-            **({"note": f"Chỉ hiện {len(report)}/{total} issue; tăng max_issues hoặc thu hẹp phạm vi."} if total > len(report) else {}),
+            **({"note": " ".join(x for x in [f"Chỉ hiện {len(report)}/{total} issue; tăng max_issues hoặc thu hẹp phạm vi."
+                                              if total > len(report) else "", _dropped_note(dropped) if dropped else ""] if x)}
+               if total > len(report) or dropped else {}),
             "members": _member_summary(report, prof) if default_scope else [],
             "issues": report}
 
@@ -1340,6 +1453,7 @@ def prep_vs_update(args: dict) -> tuple[dict, dict]:
           "code": (args.get("code") or "").strip() or None,
           "add_aliases": _as_list(args.get("add_aliases")),
           "add_projects": [resolve_project(x) for x in _as_list(args.get("add_projects"))],
+          "remove_projects": [_resolve_for_remove(x, (cur or {}).get("projects", [])) for x in _as_list(args.get("remove_projects"))],
           "sprint_match": _as_list(args.get("sprint_match")),
           "channel": _channel_ref(args.get("channel")), "via": args.get("via")}
     if cur is None and (ch["delete"] or (not ch["add_pms"] and not ch["code"] and not ch["add_projects"])):
@@ -1350,6 +1464,7 @@ def prep_vs_update(args: dict) -> tuple[dict, dict]:
         show["Thao tác"] = "XOÁ VS khỏi danh bạ local"
     for k, lbl, f in (("add_pms", "Thêm PM", _names), ("remove_pms", "Bỏ PM", _names), ("code", "Mã VS", str),
                       ("add_aliases", "Tên gọi khác", ", ".join), ("add_projects", "Project", ", ".join),
+                      ("remove_projects", "Bỏ project", ", ".join),
                       ("sprint_match", "Nhận diện sprint Jira theo", ", ".join), ("channel", "Kênh Mattermost", str)):
         if ch[k]:
             show[lbl] = f(ch[k])
@@ -1371,6 +1486,8 @@ def apply_vs(_change: dict) -> dict:
         for k, add in (("aliases", c["add_aliases"]), ("projects", c["add_projects"]), ("sprint_match", c["sprint_match"])):
             if add:
                 v[k] = sorted(set(v.get(k, [])) | set(add))
+        if c.get("remove_projects"):
+            v["projects"] = [p for p in v.get("projects", []) if p.upper() not in {x.upper() for x in c["remove_projects"]}]
         for k in ("code", "channel"):
             if c[k]:
                 v[k] = c[k]
@@ -1622,6 +1739,8 @@ def _projects_of(query: str) -> tuple[list[str], str]:
             return [k], f"project {k}"
         except ResolveError as e:
             v = vsm.get(query) or vsm.get(bare)
+            if e.payload.get("missing_project") and not v:
+                raise
             if not v or not v.get("projects"):
                 # gợi ý cả project lẫn value stream gần giống để người dùng bấm chọn
                 cands = [c for c in (e.payload.get("candidates") or []) if isinstance(c, dict)][:6]
@@ -1633,6 +1752,14 @@ def _projects_of(query: str) -> tuple[list[str], str]:
                                     "candidates": cands or e.payload.get("candidates")}) from None
     if not v.get("projects"):
         raise ResolveError({"error": f"VS {v['name']} chưa khai báo project (vs_update add_projects)"})
+    keys = []
+    for k in v["projects"]:                 # project khai báo trong VS phải có thật trên Jira
+        try:
+            keys.append(check_project_key(k))
+        except ResolveError as e:
+            e.payload["error"] = f"Value stream '{v['name']}' khai báo project '{k}' nhưng " + e.payload["error"][0].lower() + e.payload["error"][1:]
+            raise
+    v = {**v, "projects": keys}
     return v["projects"], f"VS {v['name']}" + (f" ({', '.join(v['projects'])})" if len(v["projects"]) > 1 or v["projects"][0] != v["name"] else "")
 
 
@@ -1993,7 +2120,9 @@ def export_pdf(report: str = "issues", title: str | None = None, project: str | 
     if kind in ("issues", "monitor"):
         q, scope = _report_jql(project, product, team, assignee, sprint, jql, status)
         if kind == "issues":
-            items = jira.search(q, int(max_issues or 300))
+            items, dropped, q = _search_tolerant(q, int(max_issues or 300))
+            if dropped:
+                note = " · ".join(x for x in [note, _dropped_note(dropped)] if x)
             total = getattr(jira, "last_total", len(items))
             cols = ["Mã", "Tiêu đề", "Loại", "Trạng thái", "Người làm", "Ưu tiên", "Hạn", "Sprint", "Cảnh báo"]
             data = []
@@ -2011,6 +2140,8 @@ def export_pdf(report: str = "issues", title: str | None = None, project: str | 
         else:
             m = monitor(jql=q, max_issues=int(max_issues or 300))
             src, total = m.get("issues", []), m.get("total", len(m.get("issues", [])))
+            if m.get("note") and "Bỏ qua project" in m["note"]:
+                note = " · ".join(x for x in [note, m["note"][m["note"].index("Bỏ qua project"):]] if x)
             cols = ["Mã", "Tiêu đề", "Người làm", "Trạng thái", "Hạn", "Commit", "PR", "Cảnh báo"]
             data = [(_issue_group(i, group_by), [i["key"], i.get("summary"), _who(i.get("assignee")), i.get("status"),
                      i.get("duedate") or "", (f"{i['commit_count']} · {i['days_since_last_commit']} ngày trước"
@@ -2443,6 +2574,7 @@ TOOLS = {
                 "Vd 'PM của VS Payment là Hoà và Nam'.",
         "params": {"vs": ("string", "Tên VS", True), "add_pms": ("array", "PM cần thêm", False),
                    "remove_pms": ("array", "PM cần bỏ", False), "code": ("string", "Mã VS", False),
+                   "remove_projects": ("array", "Bỏ project khỏi VS (kể cả mã sai / không còn trên Jira)", False),
                    "add_aliases": ("array", "Tên gọi khác", False), "add_projects": ("array", "Project của VS", False),
                    "sprint_match": ("array", "Chuỗi có trong tên sprint Jira của VS (vd 'VS Payment')", False),
                    "channel": ("string", "Kênh Mattermost của VS", False), "delete": ("boolean", "Xoá VS", False)},

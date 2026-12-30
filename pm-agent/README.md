@@ -499,6 +499,17 @@ Script liệt kê mọi trường ngày, đánh dấu trường agent đang dùn
 - Trường chưa có trên màn hình tạo hoặc sửa issue thì Jira không cho ghi. Agent vẫn tạo issue (chỉ có Due Date) và báo cần nhờ admin thêm trường vào **Screen** của project.
 - Ngày bắt đầu sau ngày kết thúc thì agent hỏi lại.
 
+## Lỗi "The value "XYZ" does not exist for the field 'project'"
+
+Jira báo không có project mã `XYZ`, **hoặc** tài khoản Jira của trợ lý (`JIRA_USER`) không có quyền xem project đó. Trợ lý giờ kiểm tra mọi mã project với danh sách project thật trên Jira trước khi chạy và báo bằng tiếng Việt, kèm project gần giống và **chỗ đang khai báo mã sai**:
+
+- Chạy `py check_connections.py`: mục **Mã project trong danh bạ** liệt kê mã sai và nơi khai báo (nhóm, value stream, danh sách project quản lý, sản phẩm, quy tắc tự cập nhật).
+- Sửa qua chat: *"bỏ project XYZ khỏi nhóm Payment"*, *"bỏ project XYZ khỏi VS An sinh"*, *"tôi không quản lý XYZ nữa"* (gỡ được cả mã không còn trên Jira), hoặc sửa `directory.json`.
+- Quy tắc tự cập nhật lưu JQL cũ có mã sai: dòng quy tắc trên tab Tự động hoá báo lỗi rõ; xoá quy tắc rồi tạo lại với project đúng (form có gợi ý).
+- Báo cáo giám sát / PDF theo phạm vi mặc định: mã sai được **bỏ qua** (kèm ghi chú), không làm hỏng cả báo cáo.
+- Project đã **đổi mã** trên Jira: mã cũ được tự đổi sang mã mới.
+- Nếu mã đúng mà vẫn báo: nhờ quản trị Jira cấp quyền *Browse Projects* cho tài khoản `JIRA_USER` trên project đó.
+
 ## Xử lý lỗi kết nối
 
 Gặp lỗi kiểu `ConnectTimeoutError`, `Max retries exceeded`, `Không kết nối được tới Jira`… thì chạy:

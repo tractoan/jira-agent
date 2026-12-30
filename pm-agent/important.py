@@ -663,7 +663,10 @@ def run_rule(r: dict, jira) -> dict:
         issues = jira.search(r["jql"], r.get("max", 50), with_comment=True)
         total = getattr(jira, "last_total", None)
     except Exception as e:
-        return apply_rule_result(r["id"], None, error=str(e))
+        miss = getattr(e, "missing_projects", None)
+        msg = (f"Project {', '.join(miss)} không có trên Jira hoặc tài khoản không có quyền xem. Hãy xoá quy tắc {r['id']} "
+               "rồi tạo lại với project đúng (form có gợi ý project).") if miss else str(e)
+        return apply_rule_result(r["id"], None, error=msg)
     return apply_rule_result(r["id"], issues, total=total)
 
 

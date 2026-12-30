@@ -17,7 +17,11 @@ END_NAMES = ("end date", "enddate", "end", "finish date", "planned end", "target
 
 
 class JiraError(Exception):
-    pass
+    """missing_projects: các mã project Jira báo 'does not exist for the field project' (không có / không có quyền xem)."""
+    missing_projects: list = []
+
+
+_MISSING_PROJECT = re.compile(r"""The value ['"]([^'"]+)['"] does not exist for the field ['"]?project['"]?""", re.I)
 
 
 class JiraClient:
@@ -338,8 +342,33 @@ class JiraClient:
                 msg = "; ".join(body.get("errorMessages", [])) or str(body.get("errors", body))
             except ValueError:
                 msg = r.text[:500]
-            raise JiraError(f"Jira {method} {path} -> {r.status_code}: {msg}")
+            missing = _MISSING_PROJECT.findall(msg)
+            if missing:
+                msg += (f" — Jira không có project {', '.join(missing)}, hoặc tài khoản Jira '{config.JIRA_USER}' không có quyền "
+                        "xem project này. Kiểm tra lại mã project (danh bạ, value stream, quy tắc tự cập nhật).")
+            err = JiraError(f"Jira {method} {path} -> {r.status_code}: {msg}")
+            err.missing_projects = missing
+            raise err
         return r.json() if r.content else {}
+
+    _visible_cache = None
+
+    def visible_projects(self) -> list[dict]:
+        """Các project tài khoản này XEM ĐƯỢC (GET /project), cache 10 phút. Rỗng = không lấy được (không kết luận)."""
+        hit = JiraClient._visible_cache
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        out = [{"key": p["key"], "name": p.get("name") or ""} for p in self._req("GET", "/project")]
+        JiraClient._visible_cache = (time.time(), out)
+        return out
+
+    def project_by_key(self, key: str) -> dict | None:
+        """Tra một mã project (Jira trả cả project đã đổi mã nếu dùng mã cũ). Không có / không có quyền: None."""
+        try:
+            p = self._req("GET", f"/project/{key}")
+            return {"key": p["key"], "name": p.get("name") or ""} if p.get("key") else None
+        except JiraError:
+            return None
 
     # ---------- Đọc ----------
     def search(self, jql: str, max_results: int = 50, with_comment: bool = False) -> list[dict]:
